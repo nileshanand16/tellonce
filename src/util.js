@@ -23,6 +23,8 @@ export const paths = {
 	backups: () => path.join(tlHome(), "backups"),
 	originals: () => path.join(tlHome(), "originals"),
 	backupIndex: () => path.join(tlHome(), "backups", "index.json"),
+	sessions: () => path.join(tlHome(), "sessions.json"),
+	claudeContext: () => path.join(tlHome(), "claude-context.md"),
 };
 
 export function expandHome(p) {

@@ -92,9 +92,25 @@ The plugin includes the CLI, so you do not need the npm install for Claude Code.
 
 - a short note at the start of each session: your context is managed, this session's id, private mode, health issues
 - the **capture** skill: Claude asks *Save to your context?* (Yes / No / Edit) and saves only on yes
-- `/tellonce:save <fact>`, `/tellonce:private [on|off|status] [all]`, `/tellonce:check`, `/tellonce:sync`, `/tellonce:status`, `/tellonce:undo`
+- `/tellonce:save <fact>`, `/tellonce:private [on|off|status] [all]`, `/tellonce:project [on|off|all|chosen]`, `/tellonce:context [off|on]`, `/tellonce:check`, `/tellonce:sync`, `/tellonce:status`, `/tellonce:undo`
 
 "Ask before saving" is an instruction to Claude, and Claude Code's permission prompt is what enforces it. Do not allowlist `Bash(tellonce:*)` or `Bash(tellonce add:*)`: then text Claude reads elsewhere (a web page, a file in a cloned repo) could save to your context without asking. Allowlisting read-only commands such as `Bash(tellonce check:*)` and `Bash(tellonce status:*)` is fine.
+
+## Choose where Claude Code uses it
+
+By default every Claude Code session gets your context. You can choose instead:
+
+| You want | Run |
+|---|---|
+| Every project (default) | `tellonce projects all` |
+| Only some projects | `tellonce projects chosen`, then `tellonce projects on` inside each project |
+| Every project except some | `tellonce projects off` inside the project to skip |
+| One session without it | `/tellonce:context off` in that session, or start it with `TELLONCE=off claude` |
+| See what is on where | `tellonce projects` |
+
+Inside Claude Code you can also type `/tellonce:project on` or `/tellonce:project off`. A rule for a subfolder beats the rule for its parent. Changes apply from the next session (or after `/clear`).
+
+How it works: Claude Code reads `~/.claude/CLAUDE.md` in every project, so per-project choice needs the plugin. When you choose projects, Tell Once takes your context out of that file and the plugin hands it to Claude at the start of each session, only where it is on. Claude Code keeps up to 10,000 characters from a plugin at session start; a longer context is shortened there and Claude is told to read the full copy (`~/.tellonce/claude-context.md`). Codex and Gemini CLI have no per-project switch: turn them on or off with `tellonce targets`.
 
 ## Commands
 

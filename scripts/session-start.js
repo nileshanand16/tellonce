@@ -3,6 +3,28 @@
 // (needed for per-session private mode), and flags health issues.
 // It must never fail or block a session, so every error is swallowed and it exits 0.
 
+// Claude Code keeps at most 10,000 characters of a hook's output in context; above that
+// it shows only a short preview. Stay under it, and point to a file for the rest.
+const HOOK_LIMIT = 9500;
+
+/** The user's context, ready to add to the session, sized to fit the hook limit. */
+function contextBlock(text, used, { render, paths, writeText, tildify }) {
+	const body = render(text).text.trim();
+	const head =
+		"\n# The user's personal context (from Tell Once)\nUse it as background about the user, their rules, projects and decisions.\n";
+	const room = HOOK_LIMIT - used - head.length - 400;
+	if (body.length <= room) return [head, body];
+	writeText(paths.claudeContext(), `${body}\n`, { secure: true });
+	let cut = body.slice(0, Math.max(0, room)).lastIndexOf("\n");
+	if (cut < 0) cut = 0;
+	return [
+		head,
+		body.slice(0, cut),
+		`\n(The context continues. Before your first answer, read the full context with the Read tool: ${tildify(paths.claudeContext())})`,
+	];
+}
+
+let result = "";
 try {
 	const { readStdin } = await import("../src/util.js");
 	let input = {};
@@ -66,9 +88,49 @@ try {
 			out.push(
 				"The context file has changes that are not synced to the tools yet (`tellonce sync`).",
 			);
+
+		// Per-project mode: the context is not in ~/.claude/CLAUDE.md, so hand it over
+		// here, but only for projects (and sessions) where it is switched on.
+		const { claudeViaPlugin, contextOnFor, ruleFor } = await import(
+			"../src/config.js"
+		);
+		const claudeOn = config.targets.some(
+			(t) => t.tool === "claude" && t.enabled,
+		);
+		if (claudeOn && claudeViaPlugin(config)) {
+			const { sessionOff } = await import("../src/sessions.js");
+			const cwd =
+				typeof input.cwd === "string" && input.cwd
+					? input.cwd
+					: process.env.CLAUDE_PROJECT_DIR || process.cwd();
+			const envOff = /^(off|0|false|no)$/i.test(process.env.TELLONCE || "");
+			if (envOff || sessionOff(session)) {
+				out.push(
+					`Tell Once context is OFF for this session (${envOff ? "started with TELLONCE=off" : "switched off with /tellonce:context off"}). Do not use the user's personal context unless they turn it back on with /tellonce:context on.`,
+				);
+			} else if (!contextOnFor(config, cwd)) {
+				const { rule, folder } = ruleFor(config, cwd);
+				out.push(
+					`Tell Once context is off for this project (${rule === "off" ? `switched off for ${folder}` : "the user chose only some projects"}). If the user wants it here, they can run /tellonce:project on.`,
+				);
+			} else {
+				const { render } = await import("../src/render.js");
+				const { writeText, tildify } = await import("../src/util.js");
+				out.push(
+					...contextBlock(text, out.join("\n").length, {
+						render,
+						paths,
+						writeText,
+						tildify,
+					}),
+				);
+			}
+		}
 	}
-	process.stdout.write(out.join("\n") + "\n");
+	result = out.join("\n") + "\n";
 } catch {
 	// stay silent: a broken hook must never break the session
 }
-process.exit(0);
+// Exit only after the output is flushed: writes to a pipe can finish later, and an
+// immediate process.exit() cut long output short (seen on macOS with Node 18 and 20).
+process.stdout.write(result, () => process.exit(0));

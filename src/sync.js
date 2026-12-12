@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { render } from "./render.js";
-import { TOOLS, PROJECT_TOOLS, targetPath } from "./config.js";
+import { TOOLS, PROJECT_TOOLS, targetPath, claudeViaPlugin } from "./config.js";
 import {
 	readText,
 	writeText,
@@ -145,6 +145,18 @@ export function sync(
 ) {
 	const { text: body, redactions, lines } = render(source);
 	const results = [];
+	// Per-project mode: Claude Code reads ~/.claude/CLAUDE.md in every project, so the
+	// context leaves that file and the plugin hands it over per project instead.
+	const viaPlugin = claudeViaPlugin(config);
+	if (viaPlugin) {
+		for (const r of unsync(config, {
+			dryRun,
+			op,
+			only: ["claude"],
+			projects: false,
+		}))
+			results.push({ ...r, tool: "claude" });
+	}
 	const state = loadState();
 	let configChanged = false;
 
@@ -161,6 +173,15 @@ export function sync(
 	for (const t of config.targets.filter((x) => x.enabled)) {
 		const file = targetPath(t);
 		const label = TOOLS[t.tool]?.label || t.tool;
+		if (viaPlugin && t.tool === "claude") {
+			results.push({
+				tool: t.tool,
+				label,
+				file,
+				status: "per project, through the Claude Code plugin",
+			});
+			continue;
+		}
 		try {
 			const before = readText(file);
 			const hasBlock = before != null && assertMarkers(before, file);
@@ -273,14 +294,19 @@ export function sync(
  * were replaced on import, delete files Tell Once created. Never writes an empty
  * file over content it cannot account for.
  */
-export function unsync(config, { dryRun = false, op = "unsync" } = {}) {
+export function unsync(
+	config,
+	{ dryRun = false, op = "unsync", only = null, projects = true } = {},
+) {
 	const state = loadState();
 	const results = [];
-	const files = config.targets.map((t) => ({
-		file: targetPath(t),
-		label: TOOLS[t.tool]?.label || t.tool,
-	}));
-	for (const dir of config.projects) {
+	const files = config.targets
+		.filter((t) => !only || only.includes(t.tool))
+		.map((t) => ({
+			file: targetPath(t),
+			label: TOOLS[t.tool]?.label || t.tool,
+		}));
+	for (const dir of projects ? config.projects : []) {
 		for (const t of Object.values(PROJECT_TOOLS))
 			files.push({
 				file: path.join(dir, t.file),
