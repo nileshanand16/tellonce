@@ -20,6 +20,11 @@ import {
 
 export const START = "<!-- tellonce:start -->";
 export const END = "<!-- tellonce:end -->";
+
+/** Whether a tool file already holds a Tell Once block. */
+export function hasBlock(text) {
+	return text.includes(START);
+}
 const NOTE =
 	"<!-- Managed by Tell Once. Edit ~/.tellonce/context.md and run `tellonce sync`. Changes made here are overwritten. -->";
 const CURSOR_FRONT =
@@ -48,7 +53,7 @@ export function assertMarkers(text, file = "file") {
 
 /** Insert or replace the managed block in an existing file's text. */
 export function upsertBlock(existing, body, file) {
-	const eol = existing && existing.includes("\r\n") ? "\r\n" : "\n";
+	const eol = existing?.includes("\r\n") ? "\r\n" : "\n";
 	const b = block(body).replace(/\n/g, eol);
 	if (existing == null || !existing.trim()) return b + eol;
 	if (assertMarkers(existing, file)) {
