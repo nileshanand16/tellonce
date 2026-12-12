@@ -148,4 +148,6 @@ npm test   # node:test, no dependencies
 
 ## License
 
-[MIT](LICENSE) © 2026 Nilesh Anand
+[Functional Source License 1.1, MIT Future License](LICENSE) (FSL-1.1-MIT) © 2026 Nilesh Anand.
+
+In plain words: use it, change it and share it freely, for yourself or at work. What you cannot do is sell a competing product or service built from it. Each release becomes plain MIT two years after it comes out.

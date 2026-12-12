@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- License changed from MIT to FSL-1.1-MIT (Functional Source License). Each release becomes MIT two years after it comes out.
+
 ## 0.1.0
 
 First release.
