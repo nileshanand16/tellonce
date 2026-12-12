@@ -8,5 +8,5 @@
   "scripts": { "test": "node --test test/*.test.js" },
   "engines": { "node": ">=18" },
   "keywords": ["claude", "claude-code", "codex", "cursor", "agents-md", "context", "ai"],
-  "license": "MIT"
+  "license": "UNLICENSED"
 }

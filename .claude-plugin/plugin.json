@@ -3,6 +3,6 @@
   "version": "0.1.0",
   "description": "One context file you own, synced to every AI tool. Asks before saving anything new, checks for stale facts, conflicts and secrets.",
   "author": { "name": "onecontext" },
-  "license": "MIT",
+  "license": "UNLICENSED",
   "keywords": ["context", "memory", "claude-md", "agents-md", "privacy"]
 }

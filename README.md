@@ -112,4 +112,4 @@ onecontext status | targets | edit | path
 npm test   # node:test, no dependencies
 ```
 
-MIT licensed.
+All rights reserved. See LICENSE.
