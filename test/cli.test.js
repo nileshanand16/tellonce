@@ -1,9 +1,9 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync, spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -565,7 +565,7 @@ test("security MEDIUM-9: files over 1 MB are refused; indented private headings 
 	const s = sandbox();
 	s.run("init", "--no-discover");
 	const big = path.join(s.root, "big.md");
-	fs.writeFileSync(big, "# Rules\n" + "- x\n".repeat(300000));
+	fs.writeFileSync(big, `# Rules\n${"- x\n".repeat(300000)}`);
 	const r = s.run("import", big);
 	assert.equal(r.status, 1);
 	assert.match(r.stderr, /over 1 MB/);

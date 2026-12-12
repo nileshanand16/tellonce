@@ -16,8 +16,8 @@
   "scripts": {
     "test": "node --test test/core.test.js test/cli.test.js",
     "typecheck": "tsc -p jsconfig.json",
-    "lint": "biome lint",
-    "format": "biome format --write",
+    "lint": "biome check",
+    "format": "biome check --write",
     "check": "npm run typecheck && npm run lint && npm test",
     "prepublishOnly": "npm test"
   },

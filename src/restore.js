@@ -1,16 +1,16 @@
 // Undo: put files back the way they were before a Tell Once operation.
 import fs from "node:fs";
 import {
-	backupIndex,
 	backup,
-	readText,
-	writeText,
+	backupIndex,
 	exists,
 	newOpId,
 	paths,
-	writeJson,
 	readJson,
+	readText,
 	realTarget,
+	writeJson,
+	writeText,
 } from "./util.js";
 
 /** Operations, newest first: [{ op, time, kind, files: [entry] }] */

@@ -141,7 +141,7 @@ try {
 			}
 		}
 	}
-	result = out.join("\n") + "\n";
+	result = `${out.join("\n")}\n`;
 } catch {
 	// stay silent: a broken hook must never break the session
 }

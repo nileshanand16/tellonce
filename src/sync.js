@@ -1,21 +1,21 @@
 import fs from "node:fs";
 import path from "node:path";
+import { claudeViaPlugin, PROJECT_TOOLS, TOOLS, targetPath } from "./config.js";
 import { render } from "./render.js";
-import { TOOLS, PROJECT_TOOLS, targetPath, claudeViaPlugin } from "./config.js";
 import {
-	readText,
-	writeText,
 	backup,
 	exists,
 	hash,
 	paths,
 	readJson,
-	writeJson,
+	readText,
 	realTarget,
-	UserError,
-	tildify,
-	saveOriginal,
 	samePath,
+	saveOriginal,
+	tildify,
+	UserError,
+	writeJson,
+	writeText,
 } from "./util.js";
 
 export const START = "<!-- tellonce:start -->";
@@ -112,7 +112,7 @@ function gitExclude(projectDir, rel, add = true) {
 	const lines = cur.split(/\r?\n/);
 	if (add) {
 		if (lines.includes(rel)) return true;
-		writeText(ex, cur + (cur && !cur.endsWith("\n") ? "\n" : "") + rel + "\n");
+		writeText(ex, `${cur + (cur && !cur.endsWith("\n") ? "\n" : "") + rel}\n`);
 	} else if (lines.includes(rel)) {
 		writeText(ex, lines.filter((l) => l !== rel).join("\n"));
 	}
@@ -203,7 +203,7 @@ export function sync(
 			const replace =
 				!!entry && before != null && !hasBlock && hash(before) === entry.hash;
 			const after = replace
-				? block(body) + "\n"
+				? `${block(body)}\n`
 				: upsertBlock(before, body, file);
 			const status =
 				before == null

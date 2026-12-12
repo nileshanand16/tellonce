@@ -1,8 +1,8 @@
 // Helpers used by several commands: reading input, guarding private mode, saving and syncing.
 import fs from "node:fs";
 import path from "node:path";
-import { contentLines } from "../context.js";
 import { addProject, loadConfig, saveConfig } from "../config.js";
+import { contentLines } from "../context.js";
 import { privateStatus } from "../privacy.js";
 import { sync } from "../sync.js";
 import {
