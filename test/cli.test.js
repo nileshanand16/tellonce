@@ -724,3 +724,88 @@ test("hook stays under Claude Code's 10,000 character limit and points to the fu
 	);
 	assert.match(full, /LAST-FACT-XYZ/);
 });
+
+// ---- review findings on per-project mode ----
+
+test("projects off matches the folder whatever its letter case on case-insensitive disks", (t) => {
+	const s = projectSandbox();
+	const upper = path.join(s.root, "PROJA");
+	if (!fs.existsSync(upper)) return t.skip("case-sensitive file system");
+	assert.equal(s.run("projects", "off", s.a).status, 0);
+	assert.doesNotMatch(s.hook(upper), /No dashes/);
+	assert.match(s.hook(upper), /off for this project/);
+});
+
+test("projects chosen fails and keeps the old mode when the global Claude file cannot be cleaned", (t) => {
+	if (process.platform === "win32") return t.skip("chmod is not enforced");
+	const s = projectSandbox();
+	// the user's own notes sit next to the block, so the file must be rewritten, not deleted
+	fs.appendFileSync(s.claudeFile, "\n# Mine\n- my own note\n");
+	fs.chmodSync(s.claudeFile, 0o444);
+	const r = s.run("projects", "chosen");
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /read-only/);
+	assert.match(s.run("projects").stdout, /every project/, "mode not switched");
+	assert.match(fs.readFileSync(s.claudeFile, "utf8"), /No dashes/);
+});
+
+test("the full context copy is removed once it is no longer needed", () => {
+	const s = projectSandbox();
+	s.run("projects", "chosen");
+	s.run("projects", "on", s.a);
+	const copy = path.join(s.root, "tl", "claude-context.md");
+	const big = Array.from(
+		{ length: 300 },
+		(_, i) => `- Big fact ${i} ${"x".repeat(60)}`,
+	);
+	fs.appendFileSync(
+		path.join(s.root, "tl", "context.md"),
+		`\n# Projects\n\n${big.join("\n")}\n`,
+	);
+	s.hook(s.a);
+	assert.ok(fs.existsSync(copy), "written while the context is too big");
+	assert.equal(s.run("projects", "all").status, 0);
+	assert.ok(
+		!fs.existsSync(copy),
+		"removed when Claude reads the global file again",
+	);
+	s.run("projects", "chosen");
+	s.run("projects", "on", s.a);
+	s.hook(s.a);
+	assert.ok(fs.existsSync(copy));
+	assert.equal(s.run("unsync").status, 0);
+	assert.ok(!fs.existsSync(copy), "removed by unsync");
+});
+
+test("hook still prints the session id when the full context copy cannot be written", () => {
+	const s = projectSandbox();
+	s.run("projects", "chosen");
+	s.run("projects", "on", s.a);
+	fs.mkdirSync(path.join(s.root, "tl", "claude-context.md")); // a folder blocks the write
+	const big = Array.from(
+		{ length: 300 },
+		(_, i) => `- Big fact ${i} ${"x".repeat(60)}`,
+	);
+	fs.appendFileSync(
+		path.join(s.root, "tl", "context.md"),
+		`\n# Projects\n\n${big.join("\n")}\n`,
+	);
+	const out = s.hook(s.a);
+	assert.match(out, /This session's id: S1/);
+	assert.match(out, /Big fact 0/);
+	assert.doesNotMatch(
+		out,
+		/claude-context\.md/,
+		"no pointer to a file that is not there",
+	);
+});
+
+test("a session id that names an object property never turns private mode on", () => {
+	const s = sandbox();
+	for (const id of ["constructor", "toString", "__proto__"])
+		assert.match(
+			s.run("private", "status", "--session", id).stdout,
+			/Private mode off/,
+			id,
+		);
+});

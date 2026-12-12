@@ -154,14 +154,20 @@ export function sync(
 	// context leaves that file and the plugin hands it over per project instead.
 	const viaPlugin = claudeViaPlugin(config);
 	if (viaPlugin) {
-		for (const r of unsync(config, {
+		const cleaned = unsync(config, {
 			dryRun,
 			op,
 			only: ["claude"],
 			projects: false,
-		}))
-			results.push({ ...r, tool: "claude" });
-	}
+		});
+		const stuck = cleaned.find((r) => r.error);
+		// left in the global file, the context would reach every project, also the ones switched off
+		if (stuck)
+			throw new UserError(
+				`Your context is still in ${tildify(stuck.file)}, which Claude Code reads in every project: ${stuck.error} Fix that file, then run the command again.`,
+			);
+		for (const r of cleaned) results.push({ ...r, tool: "claude" });
+	} else if (!dryRun) removeFullContextCopy();
 	const state = loadState();
 	let configChanged = false;
 
@@ -387,8 +393,17 @@ export function unsync(
 	if (!dryRun) {
 		delete state.lastSyncHash;
 		writeJson(paths.state(), state);
+		if (!only) removeFullContextCopy();
 	}
 	return results;
+}
+
+/**
+ * Delete the full context copy the plugin hook writes when the context is too long
+ * for a session start. It holds personal context, so it must not outlive its use.
+ */
+export function removeFullContextCopy() {
+	fs.rmSync(paths.claudeContext(), { force: true });
 }
 
 export function needsSync(source) {

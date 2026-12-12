@@ -1,5 +1,6 @@
 import path from "node:path";
 import {
+	canonicalPath,
 	paths,
 	readJson,
 	writeJson,
@@ -8,7 +9,6 @@ import {
 	expandHome,
 	UserError,
 	readText,
-	realTarget,
 } from "./util.js";
 
 // Global (user-level) files each tool reads in every session.
@@ -98,8 +98,7 @@ export function claudeViaPlugin(config) {
 }
 
 function norm(p) {
-	const r = realTarget(path.resolve(expandHome(p)));
-	return process.platform === "win32" ? r.toLowerCase() : r;
+	return canonicalPath(expandHome(p));
 }
 
 function inside(dir, parent) {

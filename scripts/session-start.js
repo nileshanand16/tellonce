@@ -8,18 +8,32 @@
 const HOOK_LIMIT = 9500;
 
 /** The user's context, ready to add to the session, sized to fit the hook limit. */
-function contextBlock(text, used, { render, paths, writeText, tildify }) {
+function contextBlock(
+	text,
+	used,
+	{ render, paths, writeText, tildify, removeFullContextCopy },
+) {
 	const body = render(text).text.trim();
 	const head =
 		"\n# The user's personal context (from Tell Once)\nUse it as background about the user, their rules, projects and decisions.\n";
 	const room = HOOK_LIMIT - used - head.length - 400;
-	if (body.length <= room) return [head, body];
-	writeText(paths.claudeContext(), `${body}\n`, { secure: true });
+	if (body.length <= room) {
+		try {
+			removeFullContextCopy(); // a copy from a longer context would only go stale
+		} catch {}
+		return [head, body];
+	}
 	let cut = body.slice(0, Math.max(0, room)).lastIndexOf("\n");
 	if (cut < 0) cut = 0;
+	const part = [head, body.slice(0, cut)];
+	try {
+		writeText(paths.claudeContext(), `${body}\n`, { secure: true });
+	} catch {
+		// no full copy: still hand over the part that fits, without a pointer to a missing file
+		return part;
+	}
 	return [
-		head,
-		body.slice(0, cut),
+		...part,
 		`\n(The context continues. Before your first answer, read the full context with the Read tool: ${tildify(paths.claudeContext())})`,
 	];
 }
@@ -116,12 +130,14 @@ try {
 			} else {
 				const { render } = await import("../src/render.js");
 				const { writeText, tildify } = await import("../src/util.js");
+				const { removeFullContextCopy } = await import("../src/sync.js");
 				out.push(
 					...contextBlock(text, out.join("\n").length, {
 						render,
 						paths,
 						writeText,
 						tildify,
+						removeFullContextCopy,
 					}),
 				);
 			}
