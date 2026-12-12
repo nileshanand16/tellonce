@@ -162,7 +162,7 @@ export function sync(
 		});
 		const stuck = cleaned.find((r) => r.error);
 		// left in the global file, the context would reach every project, also the ones switched off
-		if (stuck)
+		if (stuck && !dryRun)
 			throw new UserError(
 				`Your context is still in ${tildify(stuck.file)}, which Claude Code reads in every project: ${stuck.error} Fix that file, then run the command again.`,
 			);
@@ -403,7 +403,11 @@ export function unsync(
  * for a session start. It holds personal context, so it must not outlive its use.
  */
 export function removeFullContextCopy() {
-	fs.rmSync(paths.claudeContext(), { force: true });
+	try {
+		fs.rmSync(paths.claudeContext(), { force: true });
+	} catch {
+		// best effort (a Windows lock, say): never fail a sync or an undo over it
+	}
 }
 
 export function needsSync(source) {

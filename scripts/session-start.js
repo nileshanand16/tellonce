@@ -18,9 +18,7 @@ function contextBlock(
 		"\n# The user's personal context (from Tell Once)\nUse it as background about the user, their rules, projects and decisions.\n";
 	const room = HOOK_LIMIT - used - head.length - 400;
 	if (body.length <= room) {
-		try {
-			removeFullContextCopy(); // a copy from a longer context would only go stale
-		} catch {}
+		removeFullContextCopy(); // a copy from a longer context would only go stale
 		return [head, body];
 	}
 	let cut = body.slice(0, Math.max(0, room)).lastIndexOf("\n");

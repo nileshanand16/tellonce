@@ -738,6 +738,7 @@ test("projects off matches the folder whatever its letter case on case-insensiti
 
 test("projects chosen fails and keeps the old mode when the global Claude file cannot be cleaned", (t) => {
 	if (process.platform === "win32") return t.skip("chmod is not enforced");
+	if (process.getuid?.() === 0) return t.skip("root ignores read-only files");
 	const s = projectSandbox();
 	// the user's own notes sit next to the block, so the file must be rewritten, not deleted
 	fs.appendFileSync(s.claudeFile, "\n# Mine\n- my own note\n");
