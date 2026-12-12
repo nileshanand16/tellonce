@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+*.tmp-*
+# never commit real context files
+context.md
+!examples/context.md
+*_CONTEXT.md
+CLAUDE.md

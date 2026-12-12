@@ -1,0 +1,11 @@
+{
+  "name": "onecontext",
+  "owner": { "name": "onecontext" },
+  "plugins": [
+    {
+      "name": "onecontext",
+      "source": "./",
+      "description": "One context file you own, synced to every AI tool. Asks before saving anything new."
+    }
+  ]
+}
