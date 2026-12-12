@@ -11,18 +11,34 @@ const ALLOW = /<!--\s*allow\s*-->/i;
 // label + separator + value, e.g. "password: x", "DB_PASSWORD=x", "API key -> x", "pin is 1234".
 // Env-style names (DB_PASSWORD, AWS_SECRET_ACCESS_KEY) are matched through the prefix/suffix parts.
 const LABEL_WORDS =
-	"password|passwd|pwd|pw|passcode|passphrase|pass code|pin|otp|secret|secret key|client secret|api[ _-]?key|apikey|access[ _-]?key|access[ _-]?token|auth[ _-]?token|refresh[ _-]?token|token|credentials?|key";
+	"password|passwd|pwd|pw|passcode|passphrase|pass code|pass|pin|otp|secret|secret key|client secret|api[ _-]?key|apikey|access[ _-]?key|access[ _-]?token|auth[ _-]?token|refresh[ _-]?token|token|credentials?|key";
+const PASSWORD_LABEL =
+	/^(password|passwd|pwd|pw|passcode|passphrase|pass code|pass)$/;
 const VALUE =
 	String.raw`(?:"([^"]+)"|'([^']+)'|` +
 	"`([^`]+)`" +
 	String.raw`|([^\s"'` +
 	"`" +
 	String.raw`]+))`;
+// Prefix/suffix parts are bounded ({1,30}, at most 5) so a long line like "a-a-a-a-..." stays fast:
+// unbounded repeats here made scanning quadratic and let one pasted minified line hang sync.
 const LABELLED = new RegExp(
-	String.raw`(?<![A-Za-z0-9])(?:[A-Za-z0-9]+[_-])*(${LABEL_WORDS})(?:[_-][A-Za-z0-9]+)*(?![A-Za-z0-9])(?:\s*\([^)]*\))?\s*(?:\bis\b\s*:?|=>|->|:|=|-|–|—|→)\s*` +
+	String.raw`(?<![A-Za-z0-9])(?:[A-Za-z0-9]{1,30}[_-]){0,5}(${LABEL_WORDS})(?:[_-][A-Za-z0-9]{1,30}){0,5}(?![A-Za-z0-9])(?:\s*\([^)]{0,80}\))?\s*(?:\bis\b\s*:?|=>|->|:|=|-|–|—|→)\s*` +
 		VALUE,
 	"gi",
 );
+// a label with a separator and nothing after it: the value is on the next line
+const LABEL_AT_END =
+	/(?<![A-Za-z0-9])(?:password|passwd|pwd|passcode|passphrase|pass|secret|api[ _-]?key|token|credentials?)(?:\s*\([^)]{0,80}\))?\s*(?:\bis\b\s*:?|=>|->|:|=)\s*$/i;
+// Lines longer than this are redacted whole instead of scanned (fail closed, and bounded time).
+export const MAX_SCAN_LINE = 4000;
+// zero-width and other invisible characters that can be slipped inside a token
+const INVISIBLE = /[­​-‏⁠-⁤﻿]/g;
+
+/** Same text as an AI tool would read it: compatibility forms folded (fullwidth ：→ :), invisible characters dropped. */
+export function normalize(line) {
+	return line.normalize("NFKC").replace(INVISIBLE, "");
+}
 // "password Hunter22!" without a separator: only when the value has a digit or symbol
 const LOOSE =
 	/(?<![A-Za-z0-9])(password|passwd|pwd|passcode|passphrase)\s+["'`]?([^\s"'`]*[\d@#$%^&*!][^\s"'`]*)/gi;
@@ -52,16 +68,24 @@ const TOKENS = [
 		name: "JWT",
 		re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
 	},
-	{ name: "private key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
+	{
+		name: "private key",
+		re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/g,
+	},
 	{ name: "bearer token", re: /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/g },
+	// base64 user:password; must contain a digit, + / or = so "Basic understanding" is not a hit
+	{
+		name: "basic auth",
+		re: /\bBasic\s+(?=[A-Za-z0-9+/]{0,200}[0-9+/=])[A-Za-z0-9+/]{12,}={0,2}/g,
+	},
 	{
 		name: "password in URL",
-		re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s@/]+@[^\s]+/gi,
+		re: /\b[a-z][a-z0-9+.-]{0,30}:\/\/[^\s:@/]+:[^\s@/]+@[^\s]+/gi,
 	},
 ];
 
 const EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
-const PHONE_CANDIDATE = /(?<![\w.\/])\+?\d[\d\s().-]{8,17}\d(?![\w.\/])/g;
+const PHONE_CANDIDATE = /(?<![\w./])\+?\d[\d\s().-]{8,17}\d(?![\w./])/g;
 const CARD_CANDIDATE = /(?<![\w.])\d(?:[ -]?\d){12,18}(?![\w.])/g;
 const AADHAAR = /(?<![\w.])[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?![\w.])/g;
 const PAN = /\b[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z]\b/g;
@@ -140,8 +164,18 @@ function looksRandom(s) {
 /**
  * Scan one line. Returns [{ kind: 'secret'|'personal', name, value, index }]
  */
-export function scanLine(line) {
-	if (ALLOW.test(line)) return [];
+export function scanLine(raw) {
+	if (ALLOW.test(raw)) return [];
+	const line = normalize(raw);
+	if (line.length > MAX_SCAN_LINE)
+		return [
+			{
+				kind: "secret",
+				name: `line over ${MAX_SCAN_LINE} characters (not scanned)`,
+				value: line,
+				index: 0,
+			},
+		];
 	const hits = [];
 	const overlaps = (v) =>
 		hits.some((h) => h.value.includes(v) || v.includes(h.value));
@@ -169,8 +203,7 @@ export function scanLine(line) {
 			)
 				continue;
 			const label = m[1].toLowerCase();
-			const passwordLike =
-				/^(password|passwd|pwd|pw|passcode|passphrase|pass code)$/.test(label);
+			const passwordLike = PASSWORD_LABEL.test(label);
 			const pinLike = /^(pin|otp)$/.test(label);
 			if (pinLike && !/^\d{4,8}$/.test(value)) continue;
 			// generic labels ("token", "key", "secret") need a value that looks like a key, not a word
@@ -180,7 +213,11 @@ export function scanLine(line) {
 				!(value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value))
 			)
 				continue;
-			push("secret", label, value, m.index + m[0].lastIndexOf(value));
+			const index = m.index + m[0].lastIndexOf(value);
+			// an unquoted password after its label may be a passphrase with spaces: take the rest of the line
+			if (re === LABELLED && passwordLike && m[5] !== undefined)
+				value = line.slice(index).replace(/\s+$/, "");
+			push("secret", label, value, index);
 		}
 	}
 	for (const m of line.matchAll(CARD_CANDIDATE)) {
@@ -218,10 +255,20 @@ export function mask(value) {
 	return value.slice(0, 2) + "*".repeat(Math.min(8, value.length - 2));
 }
 
-/** Replace every hit in a line with [redacted]. */
+/** True when a line ends with a secret label and separator ("password:"), so the value is on the next line. */
+export function labelAtEnd(line) {
+	return (
+		!ALLOW.test(line) &&
+		line.length <= MAX_SCAN_LINE &&
+		LABEL_AT_END.test(normalize(line))
+	);
+}
+
+/** Replace every hit in a line with [redacted]. A line with hits is returned in normalized form. */
 export function redactLine(line) {
 	const hits = scanLine(line);
-	let out = line;
+	if (!hits.length) return { text: line, hits };
+	let out = normalize(line);
 	for (const h of [...hits].sort((a, b) => b.value.length - a.value.length)) {
 		out = out.split(h.value).join("[redacted]");
 	}

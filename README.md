@@ -94,6 +94,7 @@ The plugin includes the CLI, so you do not need the npm install for Claude Code.
 - the **capture** skill: Claude asks *Save to your context?* (Yes / No / Edit) and saves only on yes
 - `/tellonce:save <fact>`, `/tellonce:private [on|off|status] [all]`, `/tellonce:check`, `/tellonce:sync`, `/tellonce:status`, `/tellonce:undo`
 
+"Ask before saving" is an instruction to Claude, and Claude Code's permission prompt is what enforces it. Do not allowlist `Bash(tellonce:*)` or `Bash(tellonce add:*)`: then text Claude reads elsewhere (a web page, a file in a cloned repo) could save to your context without asking. Allowlisting read-only commands such as `Bash(tellonce check:*)` and `Bash(tellonce status:*)` is fine.
 
 ## Commands
 

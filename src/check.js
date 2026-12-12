@@ -34,7 +34,7 @@ function datePatterns(order) {
 		{
 			re: /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/g,
 			get: (m) => {
-				let [a, b] = [+m[1], +m[2]];
+				const [a, b] = [+m[1], +m[2]];
 				let [d, mo] = order === "mdy" ? [b, a] : [a, b];
 				if (mo > 12 && d <= 12) [d, mo] = [mo, d]; // unambiguous the other way round
 				return [+m[3], mo - 1, d];
@@ -130,6 +130,8 @@ const YEARS = /(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b/i;
 /**
  * @returns {{ findings: Array<{type, level: 'error'|'warn'|'info', line?: number, message: string}>, renderedLines: number, tokens: number }}
  */
+const MAX_COMPARE_LINES = 1500;
+
 export function check(
 	source,
 	{ maxLines = 200, maxTokens = 4000, now = today(), dateOrder = "dmy" } = {},
@@ -181,7 +183,17 @@ export function check(
 	}
 
 	// 3. conflicts and duplicates (only between lines that reach the AI)
-	const pub = lines.filter((l) => !l.private && !l.inFence);
+	// Every line is compared with every other one, so a huge file would take minutes
+	// (and the SessionStart hook runs this). Skip the comparison past a sane size.
+	let pub = lines.filter((l) => !l.private && !l.inFence);
+	if (pub.length > MAX_COMPARE_LINES) {
+		findings.push({
+			type: "length",
+			level: "info",
+			message: `Over ${MAX_COMPARE_LINES} lines reach your AI tools, so duplicates and conflicts were not checked.`,
+		});
+		pub = [];
+	}
 	const info = pub.map((l) => ({
 		...l,
 		w: words(l.text),

@@ -541,3 +541,38 @@ test("review #17: private files are owner-only; read-only tool files are left al
 	assert.match(r.stdout, /read-only/);
 	assert.equal(s.read(".codex/AGENTS.md"), "locked\n");
 });
+
+test("security MEDIUM-7: private mode blocks remove, import and init too", () => {
+	const s = sandbox();
+	s.run("init", "--no-discover");
+	assert.equal(s.run("add", "about", "Keep me", "--no-sync").status, 0);
+	s.run("private", "on", "--all");
+	let r = s.run("remove", "Keep me");
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /Private mode is on/);
+	const extra = path.join(s.root, "extra.md");
+	fs.writeFileSync(extra, "# Rules\n- Imported while private\n");
+	r = s.run("import", extra);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /Private mode is on/);
+	assert.match(s.ctx(), /Keep me/);
+	assert.doesNotMatch(s.ctx(), /Imported while private/);
+	s.run("private", "off", "--all");
+	assert.equal(s.run("remove", "Keep me", "--no-sync").status, 0);
+});
+
+test("security MEDIUM-9: files over 1 MB are refused; indented private headings cannot be removed", () => {
+	const s = sandbox();
+	s.run("init", "--no-discover");
+	const big = path.join(s.root, "big.md");
+	fs.writeFileSync(big, "# Rules\n" + "- x\n".repeat(300000));
+	const r = s.run("import", big);
+	assert.equal(r.status, 1);
+	assert.match(r.stderr, /over 1 MB/);
+	fs.appendFileSync(
+		path.join(s.root, "tl", "context.md"),
+		"\n  ## Health (private)\n- hidden note\n",
+	);
+	assert.equal(s.run("remove", "Health").status, 1);
+	assert.match(s.ctx(), /## Health \(private\)/);
+});

@@ -127,6 +127,17 @@ export function parseArgs(argv) {
 	return { args, flags };
 }
 
+// A context file is meant to be a few hundred lines. Far bigger input is almost certainly
+// a mistake (a log, a minified file) and would make every scan slow.
+const MAX_INPUT_BYTES = 1024 * 1024;
+
+function assertSize(text, what) {
+	if (Buffer.byteLength(text, "utf8") > MAX_INPUT_BYTES)
+		throw new UserError(
+			`${what} is over 1 MB. Tell Once is for short context files; trim it first.`,
+		);
+}
+
 function requireContext() {
 	const file = paths.context();
 	const text = readText(file);
@@ -134,6 +145,7 @@ function requireContext() {
 		throw new UserError(
 			`No context file yet. Run ${c.bold("tellonce init")} first.`,
 		);
+	assertSize(text, tildify(file));
 	return { file, text };
 }
 
@@ -153,10 +165,15 @@ function stdinText() {
 }
 
 function readInput(src) {
-	if (src === "-") return stdinText();
+	if (src === "-") {
+		const t = stdinText();
+		assertSize(t, "The pasted text");
+		return t;
+	}
 	const p = path.resolve(expandHome(src));
 	const t = readText(p);
 	if (t == null) throw new UserError(`Cannot read ${src}: file not found.`);
+	assertSize(t, src);
 	return t;
 }
 
@@ -301,6 +318,7 @@ const commands = {
 			);
 			return;
 		}
+		assertNotPrivate(flags);
 
 		const op = newOpId("init");
 		for (const src of sources) {
@@ -579,14 +597,22 @@ const commands = {
 		const needle = args.join(" ");
 		if (!needle)
 			throw new UserError('Usage: tellonce remove "<text in the line>"');
+		assertNotPrivate(flags);
 		const { file, text } = requireContext();
 		const lines = text.split("\n");
 		const priv = privateLineSet(text);
-		// never headings, and never comment/marker lines (removing "<!-- private -->" would expose a block)
+		// never headings (also indented or underlined ones), and never comment/marker lines
+		// (removing "<!-- private -->" or a "(private)" heading would expose what it hides)
+		const isHeading = (l, i) =>
+			/^ {0,3}#{1,6}\s/.test(l) ||
+			/^ {0,3}(=+|-+)\s*$/.test(l) ||
+			(lines[i + 1] !== undefined &&
+				/^ {0,3}(=+|-+)\s*$/.test(lines[i + 1]) &&
+				/\(private\)\s*$/i.test(l));
 		const hits = lines
 			.map((l, i) => [l, i])
 			.filter(
-				([l]) => l.includes(needle) && !/^#{1,6}\s/.test(l) && !/<!--/.test(l),
+				([l, i]) => l.includes(needle) && !isHeading(l, i) && !/<!--/.test(l),
 			);
 		if (!hits.length)
 			throw new UserError(

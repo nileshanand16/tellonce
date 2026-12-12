@@ -1,10 +1,11 @@
 // Turns the context file into the text an AI tool sees:
 // private parts removed, comments stripped, secrets redacted.
-import { sectionDef, PRIVATE_HEADING } from "./context.js";
-import { redactLine } from "./secrets.js";
+import { markPrivateSetext, PRIVATE_HEADING, sectionDef } from "./context.js";
+import { labelAtEnd, redactLine } from "./secrets.js";
 
 const FENCE = /^\s*(```|~~~)/;
-const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+// Markdown allows up to 3 spaces before a heading's #.
+const HEADING = /^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
 const OUR_MARKERS =
 	/<!--\s*(tellonce:(start|end)|Managed by Tell Once)[\s\S]*?-->/gi;
 
@@ -18,19 +19,21 @@ export function render(source, { redact = true, sections = null } = {}) {
 	let src = source.replace(/\r\n/g, "\n");
 	if (redact) {
 		// a private key block goes as one piece, never line by line
+		// (PGP armor says "PRIVATE KEY BLOCK"; without an END line everything after BEGIN goes)
 		src = src.replace(
-			/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
+			/-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|$(?![\s\S]))/g,
 			() => {
 				redactions++;
 				return "[redacted private key]";
 			},
 		);
 	}
-	const lines = src.split("\n");
+	const lines = markPrivateSetext(src.split("\n"));
 	const out = []; // [{ h1: title } | { line }]
 	let inFence = false;
 	let inComment = false;
 	let inPrivateBlock = false;
+	let redactNext = false; // previous line was "password:" with the value on this line
 	let privLevel = 0;
 	let started = false; // preamble is never synced
 	let skipSection = false;
@@ -42,31 +45,31 @@ export function render(source, { redact = true, sections = null } = {}) {
 		return r.text;
 	};
 
-	for (let raw of lines) {
+	for (const raw of lines) {
 		let line = raw.replace(OUR_MARKERS, "");
-		// private blocks (outside code fences)
-		if (!inFence) {
-			if (inPrivateBlock) {
-				const end = line.search(/<!--\s*\/private\s*-->/i);
-				if (end === -1) continue;
-				inPrivateBlock = false;
-				line = line.slice(end).replace(/<!--\s*\/private\s*-->/i, "");
-			}
-			// same-line private block, possibly several
-			line = line.replace(
-				/<!--\s*private\s*-->[\s\S]*?<!--\s*\/private\s*-->/gi,
-				"",
-			);
-			const open = line.search(/<!--\s*private\s*-->/i);
-			if (open !== -1) {
-				inPrivateBlock = true;
-				line = line.slice(0, open);
-			}
+		// Private blocks count everywhere, also inside code fences: a stray unclosed ``` must
+		// never expose a private block further down (fail closed).
+		if (inPrivateBlock) {
+			const end = line.search(/<!--\s*\/private\s*-->/i);
+			if (end === -1) continue;
+			inPrivateBlock = false;
+			line = line.slice(end).replace(/<!--\s*\/private\s*-->/i, "");
+		}
+		// same-line private block, possibly several
+		line = line.replace(
+			/<!--\s*private\s*-->[\s\S]*?<!--\s*\/private\s*-->/gi,
+			"",
+		);
+		const open = line.search(/<!--\s*private\s*-->/i);
+		if (open !== -1) {
+			inPrivateBlock = true;
+			line = line.slice(0, open);
 		}
 		if (FENCE.test(line)) inFence = !inFence;
 		if (inFence && PRIVATE_HEADING.test(line)) inFence = false; // fail closed
 		const h = !inFence && !inComment ? line.match(HEADING) : null;
 		if (h) {
+			redactNext = false;
 			const level = h[1].length;
 			if (privLevel && level <= privLevel) privLevel = 0;
 			if (level === 1) {
@@ -100,6 +103,13 @@ export function render(source, { redact = true, sections = null } = {}) {
 			}
 			continue;
 		}
+		if (redactNext && line.trim()) {
+			redactNext = false;
+			redactions++;
+			out.push({ line: "[redacted]" });
+			continue;
+		}
+		if (line.trim()) redactNext = redact && labelAtEnd(line);
 		if (!inFence) {
 			if (inComment) {
 				const end = line.indexOf("-->");
@@ -142,7 +152,10 @@ export function render(source, { redact = true, sections = null } = {}) {
 				continue;
 			collapsed.push(l);
 		}
-		parts.push(`# ${b.title}`, "", ...collapsed, "");
+		// a loop, not push(...collapsed): spreading a huge section overflows the call stack
+		parts.push(`# ${b.title}`, "");
+		for (const l of collapsed) parts.push(l);
+		parts.push("");
 	}
 	const text = parts.join("\n").trim() + "\n";
 	return {
