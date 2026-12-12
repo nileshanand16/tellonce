@@ -10,7 +10,7 @@ import { discover, mergeImport, labelFor } from './importer.js';
 import { privateStatus, setPrivate } from './privacy.js';
 import { listOps, restoreOp } from './restore.js';
 import { scanLine, mask } from './secrets.js';
-import { paths, readText, writeText, exists, tildify, expandHome, backup, tlHome, withLock, newOpId, UserError, estimateTokens, realTarget } from './util.js';
+import { paths, readText, writeText, exists, tildify, expandHome, backup, tlHome, withLock, newOpId, shortId, UserError, estimateTokens, realTarget, readStdin, hash, samePath } from './util.js';
 
 export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
@@ -26,7 +26,7 @@ ${c.bold('Start')}
   tellonce sync [--project [dir]] [--dry-run]          Write your context into every tool's file
 
 ${c.bold('Change your context')}
-  tellonce add <section> "<fact>"                      Sections: about, rules, projects, decisions (or an existing section title)
+  tellonce add <section> "<fact>" [--stdin]            Sections: about, rules, projects, decisions (or an existing section title)
   tellonce replace "<old>" "<new>" [--dry-run]         Change text everywhere it appears, e.g. "4.7 years" "5 years"
   tellonce remove "<text>"                             Delete the one line containing this text
   tellonce edit                                        Open the file in your editor
@@ -41,7 +41,7 @@ ${c.bold('Check and see')}
 ${c.bold('Privacy and undo')}
   tellonce private on|off|status [--session <id>] [--all] [--hours 12]
                                                        Off the record: nothing is saved while on
-  tellonce restore [<number>] [--dry-run]              List recent changes, or undo one
+  tellonce restore [<id>] [--dry-run] [--force]        List recent changes, or undo one
   tellonce unsync [--dry-run]                          Take Tell Once out of every tool (puts original files back)
   tellonce targets [enable|disable <tool>]             Choose tools: ${Object.keys(TOOLS).join(', ')}
   tellonce path | version | help
@@ -59,7 +59,8 @@ export function parseArgs(argv) {
       args.push(...argv.slice(i + 1));
       break;
     }
-    if (a.startsWith('--') && a.length > 2) {
+    // real flags never contain spaces, so "--no-verify is banned" is text, not a flag
+    if (a.startsWith('--') && a.length > 2 && !/\s/.test(a)) {
       const eq = a.indexOf('=');
       const k = eq === -1 ? a.slice(2) : a.slice(2, eq);
       if (eq !== -1) flags[k] = a.slice(eq + 1);
@@ -82,15 +83,32 @@ function requireContext() {
   return { file, text };
 }
 
-function readInput(src) {
-  if (src === '-') {
+let STDIN = null; // read before taking the lock, so a slow paste never holds it
+
+function stdinText() {
+  if (STDIN == null) {
     if (process.stdin.isTTY) console.error(c.dim('Paste your text, then press Ctrl-D (Ctrl-Z then Enter on Windows):'));
-    return fs.readFileSync(0, 'utf8');
+    STDIN = readStdin();
   }
+  return STDIN;
+}
+
+function readInput(src) {
+  if (src === '-') return stdinText();
   const p = path.resolve(expandHome(src));
   const t = readText(p);
   if (t == null) throw new UserError(`Cannot read ${src}: file not found.`);
   return t;
+}
+
+/** Text safe to print: private lines hidden, secrets masked. */
+function safeLine(text, isPrivate) {
+  if (isPrivate) return c.dim('(private line)');
+  return scanLine(text).reduce((acc, h) => acc.split(h.value).join(mask(h.value)), text.trim());
+}
+
+function privateLineSet(text) {
+  return new Set(contentLines(text).filter((l) => l.private).map((l) => l.line));
 }
 
 function checkOpts(config) {
@@ -126,6 +144,7 @@ function doSync(text, config, flags = {}, op = newOpId('sync')) {
   }
   const missing = projectDirs.filter((d) => !exists(d));
   const r = sync(text, config, { dryRun: !!flags['dry-run'], projectDirs: [...new Set(projectDirs)].filter(exists), op });
+  if (r.configChanged) saveConfig(config);
   for (const x of r.results) {
     const mark = x.status === 'skipped' ? c.red('✗') : x.status === 'unchanged' ? c.dim('=') : c.green('→');
     console.log(`  ${mark} ${x.label.padEnd(18)} ${tildify(x.file)} ${c.dim(x.status)}`);
@@ -183,12 +202,18 @@ const commands = {
       const where = Object.entries(r.sorted).map(([k, v]) => `${v} → ${k}`).join(', ');
       console.log(`${c.green('+')} imported ${src === '-' ? 'pasted text' : tildify(src)}: ${r.added} lines${r.skipped ? `, ${r.skipped} duplicates skipped` : ''}${where ? c.dim(` (${where})`) : ''}`);
       // a tool file whose content now lives in context.md gets replaced on first sync
-      if (src !== '-' && config.targets.some((t) => targetPath(t) === src)) {
+      if (src !== '-' && config.targets.some((t) => samePath(targetPath(t), src))) {
         let marked = false;
         try {
           marked = assertMarkers(incoming, src);
-        } catch {}
-        if (!marked && !config.imported.includes(src)) config.imported.push(src);
+        } catch {
+          marked = true; // damaged: never replace it
+        }
+        config.imported = config.imported.filter((e) => !(e && typeof e === 'object' && samePath(e.file, src)));
+        if (!marked) {
+          config.imported.push({ file: src, hash: hash(incoming) });
+          console.log(c.dim(`  Its content now lives in your context file, so the first sync replaces ${tildify(src)} (the original is kept; \`tellonce unsync\` puts it back). If you edit it before syncing, your edits are kept instead.`));
+        }
       }
     }
     if (!fresh) backup(file, op);
@@ -239,19 +264,32 @@ const commands = {
         return;
       }
       console.log(c.bold('Recent changes (newest first):'));
-      ops.slice(0, 15).forEach((o, i) => {
+      for (const o of ops.slice(0, 15)) {
         const files = [...new Set(o.files.map((f) => tildify(f.file)))];
-        console.log(`  ${String(i + 1).padStart(2)}. ${new Date(o.time).toLocaleString()}  ${o.kind.padEnd(8)} ${files.join(', ')}`);
-      });
-      console.log(c.dim('\nUndo one with `tellonce restore <number>`. Each undo is itself recorded, so it can be undone too.'));
+        console.log(`  ${c.bold(shortId(o.op))}  ${new Date(o.time).toLocaleString()}  ${o.kind.padEnd(8)} ${files.join(', ')}`);
+      }
+      console.log(c.dim('\nUndo one with `tellonce restore <id>`. Each undo is recorded too, so it can be undone.'));
       return;
     }
-    const n = Number(args[0]);
-    if (!Number.isInteger(n) || n < 1 || n > ops.length) throw new UserError(`Pick a number from 1 to ${ops.length} (see \`tellonce restore\`).`);
-    const results = restoreOp(ops[n - 1].op, { dryRun: !!flags['dry-run'] });
+    const id = String(args[0]);
+    const idx = ops.findIndex((o) => shortId(o.op) === id || o.op === id);
+    if (idx === -1) throw new UserError(`No change with id "${id}". Run \`tellonce restore\` to see the list.`);
+    const target = ops[idx];
+    // undoing an older change also undoes newer changes to the same files: say so first
+    const files = new Set(target.files.map((f) => f.file));
+    const newer = ops.slice(0, idx).filter((o) => o.files.some((f) => files.has(f.file)));
+    if (newer.length && !flags.force) {
+      throw new UserError(
+        `Undoing ${id} also undoes ${newer.length} newer change(s) to the same files:\n` +
+          newer.map((o) => `  ${shortId(o.op)}  ${new Date(o.time).toLocaleString()}  ${o.kind}`).join('\n') +
+          `\nRun \`tellonce restore ${id} --force\` to go ahead, or undo the newest one first.`
+      );
+    }
+    const results = restoreOp(target.op, { dryRun: !!flags['dry-run'] });
     for (const r of results) {
       console.log(`  ${r.error ? c.red('✗') : c.green('←')} ${tildify(r.file)} ${c.dim(r.status)}${r.error ? ' ' + c.red(r.error) : ''}`);
     }
+    if (results.some((r) => r.error)) process.exitCode = 1;
     if (!flags['dry-run'] && results.some((r) => r.file === realTarget(paths.context()))) {
       console.log(c.dim('Your context file changed. Run `tellonce sync` to update your tools.'));
     }
@@ -272,9 +310,11 @@ const commands = {
 
   add({ args, flags }) {
     const [sectionKey, ...rest] = args;
-    const fact = rest.join(' ').trim();
+    // --stdin: the fact comes from stdin, so quotes, backticks and $ need no shell escaping
+    const fact = (flags.stdin ? stdinText() : rest.join(' ')).trim();
     if (!sectionKey || !fact) throw new UserError(`Usage: tellonce add <section> "<fact>"\nSections: ${SECTIONS.map((s) => s.key).join(', ')} (or the title of a section you already have)`);
     if (/\n/.test(fact)) throw new UserError('Add one line at a time.');
+    if (/^#{1,6}\s|^\s*<!--/.test(fact)) throw new UserError('A fact cannot be a heading or a comment.');
     assertNotPrivate(flags);
     const hits = scanLine(fact).filter((h) => h.kind === 'secret');
     if (hits.length && !flags.force) throw new UserError(`That looks like a secret (${hits.map((h) => `${h.name}: ${mask(h.value)}`).join(', ')}). Not saved. Use --force to save it anyway.`);
@@ -309,19 +349,20 @@ const commands = {
     // only change content lines, never headings or comment/marker lines
     let count = 0;
     const touched = [];
+    const priv = privateLineSet(text);
     const lines = text.split('\n').map((l, i) => {
       if (!l.includes(from) || /^#{1,6}\s/.test(l) || /^\s*<!--/.test(l)) return l;
       const k = l.split(from).length - 1;
       count += k;
       const out = l.split(from).join(to);
-      touched.push({ line: i + 1, before: l.trim(), after: out.trim() });
+      touched.push({ line: i + 1, after: out, private: priv.has(i + 1) });
       return out;
     });
     if (!count) {
       const inHeading = text.split('\n').some((l) => l.includes(from));
       throw new UserError(inHeading ? `"${from}" only appears in headings or comments. Edit those with \`tellonce edit\`.` : `"${from}" is not in your context.`);
     }
-    for (const t of touched) console.log(`  ${c.dim(`line ${t.line}:`)} ${t.after}`);
+    for (const t of touched) console.log(`  ${c.dim(`line ${t.line}:`)} ${safeLine(t.after, t.private)}`);
     if (flags['dry-run']) {
       console.log(c.yellow(`Would replace ${count} occurrence(s). Nothing changed.`));
       return;
@@ -335,12 +376,14 @@ const commands = {
     if (!needle) throw new UserError('Usage: tellonce remove "<text in the line>"');
     const { file, text } = requireContext();
     const lines = text.split('\n');
-    const hits = lines.map((l, i) => [l, i]).filter(([l]) => l.includes(needle) && !/^#{1,6}\s/.test(l));
-    if (!hits.length) throw new UserError(`No line contains "${needle}".`);
-    if (hits.length > 1) throw new UserError(`${hits.length} lines match. Be more specific:\n${hits.map(([l, i]) => `  line ${i + 1}: ${l.trim()}`).join('\n')}`);
+    const priv = privateLineSet(text);
+    // never headings, and never comment/marker lines (removing "<!-- private -->" would expose a block)
+    const hits = lines.map((l, i) => [l, i]).filter(([l]) => l.includes(needle) && !/^#{1,6}\s/.test(l) && !/<!--/.test(l));
+    if (!hits.length) throw new UserError(`No removable line contains "${needle}" (headings and comment lines are edited with \`tellonce edit\`).`);
+    if (hits.length > 1) throw new UserError(`${hits.length} lines match. Be more specific:\n${hits.map(([l, i]) => `  line ${i + 1}: ${safeLine(l, priv.has(i + 1))}`).join('\n')}`);
     lines.splice(hits[0][1], 1);
     saveAndSync(file, lines.join('\n'), flags, 'remove');
-    console.log(`${c.green('−')} Removed: ${hits[0][0].trim()}`);
+    console.log(`${c.green('−')} Removed line ${hits[0][1] + 1}: ${safeLine(hits[0][0], priv.has(hits[0][1] + 1))}`);
   },
 
   show({ flags }) {
@@ -461,7 +504,8 @@ export function main(argv) {
     return;
   }
   try {
-    fs.mkdirSync(tlHome(), { recursive: true });
+    fs.mkdirSync(tlHome(), { recursive: true, mode: 0o700 });
+    if (((cmd === 'init' || cmd === 'import') && [...args, ...(flags.import || [])].includes('-')) || (cmd === 'add' && flags.stdin)) stdinText();
     if (MUTATING.has(cmd)) withLock(() => fn({ args, flags }));
     else fn({ args, flags });
   } catch (e) {

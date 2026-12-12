@@ -61,14 +61,20 @@ test('restore undoes an add, and the undo can be undone', () => {
   s.run('init', '--no-discover');
   s.run('add', 'rules', 'Fact one');
   s.run('add', 'rules', 'Fact two');
-  assert.match(s.run('restore').stdout, /1\..*add/);
-  assert.equal(s.run('restore', '1').status, 0);
+  const ids = () => [...s.run('restore').stdout.matchAll(/^\s+([0-9a-f]{6})\s/gm)].map((m) => m[1]);
+  const [newest, older] = ids();
+  assert.ok(newest && older);
+  // undoing the older add would also undo the newer one: refused without --force
+  const r = s.run('restore', older);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /also undoes 1 newer change/);
+  assert.equal(s.run('restore', newest).status, 0);
   assert.doesNotMatch(s.ctx(), /Fact two/);
   assert.match(s.ctx(), /Fact one/);
   assert.doesNotMatch(s.read('.claude/CLAUDE.md'), /Fact two/, 'tool files rolled back too');
-  assert.equal(s.run('restore', '1').status, 0); // undo the undo
+  assert.equal(s.run('restore', ids()[0]).status, 0); // undo the undo
   assert.match(s.ctx(), /Fact two/);
-  assert.equal(s.run('restore', '99').status, 1);
+  assert.equal(s.run('restore', 'zzzzzz').status, 1);
 });
 
 test('private mode: per session, and everywhere', () => {
@@ -234,7 +240,8 @@ test('session-start hook: session id, private notice, never fails', () => {
   assert.match(r.stdout, /not set up/);
   s.run('init', '--no-discover');
   r = hook('{"session_id":"S1"}');
-  assert.match(r.stdout, /session's id: S1/);
+  assert.match(r.stdout, /session.s id: S1/);
+  assert.match(r.stdout, /plain `tellonce`/);
   assert.match(r.stdout, /Never save without an explicit yes/);
   s.run('private', 'on', '--session', 'S1');
   assert.match(hook('{"session_id":"S1"}').stdout, /PRIVATE MODE IS ON \(this session\)/);
@@ -244,4 +251,148 @@ test('session-start hook: session id, private notice, never fails', () => {
   assert.doesNotMatch(hook('{"session_id":"bad id; rm -rf /"}').stdout, /rm -rf/);
   fs.writeFileSync(path.join(s.root, 'tl', 'config.json'), '{ nope');
   assert.equal(hook('{}').status, 0, 'even a broken config must not break the session');
+});
+
+const posix = process.platform !== 'win32';
+
+test('review #1: a hand edit after unsync is never wiped by a later sync', () => {
+  const s = sandbox();
+  fs.writeFileSync(s.p('.claude/CLAUDE.md'), '# Style\n- British spelling\n');
+  s.run('init');
+  s.run('sync');
+  s.run('unsync');
+  fs.appendFileSync(s.p('.claude/CLAUDE.md'), '- My new hand-written rule\n');
+  s.run('sync');
+  assert.match(s.read('.claude/CLAUDE.md'), /My new hand-written rule/);
+});
+
+test('review #1b: editing an imported file before the first sync keeps the edit', () => {
+  const s = sandbox();
+  fs.writeFileSync(s.p('.claude/CLAUDE.md'), '# Style\n- British spelling\n');
+  s.run('init');
+  fs.appendFileSync(s.p('.claude/CLAUDE.md'), '- Added after init\n');
+  s.run('sync');
+  assert.match(s.read('.claude/CLAUDE.md'), /Added after init/);
+});
+
+test('review #2: the original survives backup pruning (25 saves, then unsync)', () => {
+  const s = sandbox({ tools: ['.claude'] });
+  const original = '# Style\n- British spelling\n';
+  fs.writeFileSync(s.p('.claude/CLAUDE.md'), original);
+  s.run('init');
+  for (let i = 0; i < 25; i++) s.run('add', 'rules', `Rule number ${i}`);
+  s.run('unsync');
+  assert.equal(s.read('.claude/CLAUDE.md'), original);
+});
+
+test('review #3: a failure half way through sync never loses the original', { skip: !posix || process.getuid?.() === 0 }, () => {
+  const s = sandbox();
+  const original = '# Style\n- British spelling\n';
+  fs.writeFileSync(s.p('.claude/CLAUDE.md'), original);
+  s.run('init');
+  fs.chmodSync(s.p('.codex'), 0o500); // Codex folder not writable
+  const r = s.run('sync');
+  fs.chmodSync(s.p('.codex'), 0o700);
+  assert.equal(r.status, 1, 'sync reports the failed tool');
+  assert.match(s.read('.claude/CLAUDE.md'), /tellonce:start/, 'the other tool was still synced');
+  s.run('unsync');
+  assert.equal(s.read('.claude/CLAUDE.md'), original);
+});
+
+test('review #5: symlinks in project folders are never followed', { skip: !posix }, () => {
+  const s = sandbox();
+  fs.writeFileSync(s.p('.claude/CLAUDE.md'), 'my precious notes\n');
+  s.run('init', '--no-discover');
+  const proj = path.join(s.root, 'evil');
+  fs.mkdirSync(path.join(proj, '.cursor/rules'), { recursive: true });
+  fs.symlinkSync(s.p('.claude/CLAUDE.md'), path.join(proj, '.cursor/rules/tellonce.mdc'));
+  s.run('targets', 'disable', 'claude');
+  const r = s.run('sync', '--project', proj);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /symlink/);
+  assert.equal(s.read('.claude/CLAUDE.md'), 'my precious notes\n');
+  s.run('unsync');
+  assert.equal(s.read('.claude/CLAUDE.md'), 'my precious notes\n');
+  const proj2 = path.join(s.root, 'evil2');
+  fs.mkdirSync(proj2);
+  fs.symlinkSync(path.join(s.root, 'outside'), path.join(proj2, '.cursor'));
+  assert.equal(s.run('sync', '--project', proj2).status, 1);
+  assert.ok(!fs.existsSync(path.join(s.root, 'outside')), 'nothing created through a dangling link');
+});
+
+test('review #6: a stale lock from a dead process is taken over; a slow paste does not block others', async () => {
+  const s = sandbox();
+  s.run('init', '--no-discover');
+  fs.writeFileSync(path.join(s.root, 'tl', '.lock'), '999999:dead');
+  assert.equal(s.run('add', 'rules', 'After stale lock', '--no-sync').status, 0);
+  // import waits for stdin; meanwhile another session saves
+  const imp = spawn(process.execPath, [BIN, 'import', '-'], { env: s.env, stdio: ['pipe', 'ignore', 'ignore'] });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(s.run('add', 'rules', 'Saved while import waits', '--no-sync').status, 0);
+  imp.stdin.end('# My rules\n- From the slow paste\n');
+  await new Promise((r) => imp.on('exit', r));
+  const ctx = s.ctx();
+  assert.match(ctx, /Saved while import waits/);
+  assert.match(ctx, /From the slow paste/);
+});
+
+test('review #9: replace and remove never print private lines or secrets', () => {
+  const s = sandbox();
+  s.run('init', '--no-discover');
+  fs.appendFileSync(path.join(s.root, 'tl', 'context.md'), '\n# Vault (private)\n- bank pin: 4821 at HDFC\n- HDFC netbanking\n');
+  let r = s.run('replace', 'HDFC', 'ICICI', '--dry-run');
+  assert.doesNotMatch(r.stdout, /4821|ICICI netbanking/);
+  assert.match(r.stdout, /\(private line\)/);
+  r = s.run('remove', 'ICICI');
+  assert.doesNotMatch(r.stdout + r.stderr, /4821/);
+});
+
+test('review #10: import - works when the pipe is slow (EAGAIN)', { skip: !posix }, () => {
+  const s = sandbox();
+  s.run('init', '--no-discover');
+  const r = spawnSync('sh', ['-c', `(sleep 1; printf '# My rules\\n- Piped slowly\\n') | "${process.execPath}" "${BIN}" import -`], { env: s.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(s.ctx(), /Piped slowly/);
+});
+
+test('review #13: unsync respects text the user deleted and text they added', () => {
+  const s = sandbox({ tools: ['.claude'] });
+  fs.writeFileSync(s.p('.claude/CLAUDE.md'), 'old notes I later deleted\n');
+  s.run('init', '--no-discover');
+  s.run('sync');
+  fs.writeFileSync(s.p('.claude/CLAUDE.md'), s.read('.claude/CLAUDE.md').replace('old notes I later deleted\n', ''));
+  s.run('unsync');
+  assert.doesNotMatch(s.read('.claude/CLAUDE.md'), /old notes/, 'deleted text does not come back');
+  const proj = path.join(s.root, 'p');
+  fs.mkdirSync(proj);
+  s.run('sync', '--project', proj);
+  const mdc = path.join(proj, '.cursor/rules/tellonce.mdc');
+  fs.appendFileSync(mdc, '\nmy own cursor rule\n');
+  s.run('unsync');
+  assert.match(fs.readFileSync(mdc, 'utf8'), /my own cursor rule/);
+});
+
+test('review #15: facts starting with -- and facts with shell characters', () => {
+  const s = sandbox();
+  s.run('init', '--no-discover');
+  assert.equal(s.run('add', 'rules', '--no-sync', '--', '--no-verify is banned').status, 0);
+  const r = spawnSync(process.execPath, [BIN, 'add', 'rules', '--stdin', '--no-sync'], { env: s.env, input: 'Always use `bun` not $npm\n', encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const ctx = s.ctx();
+  assert.match(ctx, /- --no-verify is banned/);
+  assert.ok(ctx.includes('- Always use `bun` not $npm'));
+});
+
+test('review #17: private files are owner-only; read-only tool files are left alone', { skip: !posix }, () => {
+  const s = sandbox();
+  s.run('init', '--no-discover');
+  s.run('add', 'rules', 'x');
+  const mode = (f) => fs.statSync(f).mode & 0o777;
+  assert.equal(mode(path.join(s.root, 'tl', 'context.md')), 0o600);
+  assert.equal(mode(path.join(s.root, 'tl', 'state.json')), 0o600);
+  fs.writeFileSync(s.p('.codex/AGENTS.md'), 'locked\n');
+  fs.chmodSync(s.p('.codex/AGENTS.md'), 0o444);
+  const r = s.run('add', 'rules', 'y');
+  assert.match(r.stdout, /read-only/);
+  assert.equal(s.read('.codex/AGENTS.md'), 'locked\n');
 });

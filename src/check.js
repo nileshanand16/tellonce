@@ -5,7 +5,8 @@ import { render } from './render.js';
 import { today, isoDate, estimateTokens } from './util.js';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const MON = '(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?';
+// exact month names or abbreviations only ("decisions" is not December)
+const MON = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?(?![a-z])';
 const mon = (s) => MONTHS.indexOf(s.slice(0, 3).toLowerCase());
 
 function datePatterns(order) {
@@ -26,6 +27,8 @@ function datePatterns(order) {
     { re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MON},?(?:\\s+(\\d{4}))?\\b`, 'gi'), get: (m) => [m[3] ? +m[3] : null, mon(m[2]), +m[1]] },
     // Nov 27, November 27th, 2026
     { re: new RegExp(`\\b${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\d)(?:,?\\s+(\\d{4}))?`, 'gi'), get: (m) => [m[3] ? +m[3] : null, mon(m[1]), +m[2]] },
+    // Nov 2026 (means the end of that month)
+    { re: new RegExp(`\\b${MON}\\s+(\\d{4})\\b`, 'gi'), get: (m) => [+m[2], mon(m[1]), new Date(+m[2], mon(m[1]) + 1, 0).getDate()] },
   ];
 }
 
@@ -40,9 +43,10 @@ export function parseDates(text, now = today(), order = 'dmy') {
   for (const p of datePatterns(order)) {
     for (const m of text.matchAll(p.re)) {
       // skip text already matched by an earlier pattern
-      const key = `${m.index}`;
-      if ([...seen].some((s) => Math.abs(+s - m.index) < 3)) continue;
+      const range = [m.index, m.index + m[0].length];
+      if ([...seen].some(([a, b]) => range[0] < b && a < range[1])) continue;
       let [y, mo, d] = p.get(m);
+      seen.add(range); // even an invalid date (31 Feb) claims its text
       if (mo < 0 || mo > 11 || d < 1 || d > 31) continue;
       const hasYear = y != null;
       if (!hasYear) {
@@ -52,7 +56,6 @@ export function parseDates(text, now = today(), order = 'dmy') {
       }
       const date = new Date(y, mo, d);
       if (date.getMonth() !== mo) continue; // 31 Feb etc.
-      seen.add(key);
       found.push({ date, raw: m[0], hasYear });
     }
   }
@@ -110,14 +113,19 @@ export function check(source, { maxLines = 200, maxTokens = 4000, now = today(),
     if (exp) {
       const ds = parseDates(exp[1], now, dateOrder);
       if (ds.length && ds[0].date < now) {
-        findings.push({ type: 'stale', level: 'warn', line: l.line, message: `Expired on ${isoDate(ds[0].date)}: "${short(l.text)}"` });
+        findings.push({ type: 'stale', level: 'warn', line: l.line, message: l.private ? `Expired on ${isoDate(ds[0].date)} (private line).` : `Expired on ${isoDate(ds[0].date)}: "${short(l.text)}"` });
       }
       continue;
     }
     if (!EVENT_WORDS.test(l.text)) continue;
     const past = parseDates(l.text, now, dateOrder).filter((d) => d.date < now);
     if (past.length) {
-      findings.push({ type: 'stale', level: 'warn', line: l.line, message: `Date has passed (${past[0].raw.trim()}): "${short(l.text)}". Update or remove it.` });
+      findings.push({
+        type: 'stale',
+        level: 'warn',
+        line: l.line,
+        message: l.private ? `Date has passed (${past[0].raw.trim()}) in a private line. Update or remove it.` : `Date has passed (${past[0].raw.trim()}): "${short(l.text)}". Update or remove it.`,
+      });
     }
   }
 

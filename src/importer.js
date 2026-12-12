@@ -35,15 +35,19 @@ export function mergeImport(doc, incoming, label) {
 
   // split incoming into chunks keyed by the nearest heading (any level)
   const chunks = [];
-  let cur = { heading: null, level: 0, lines: [] };
+  let cur = { heading: null, level: 0, lines: [], fence: [] };
   let inFence = false;
   for (const line of clean.split('\n')) {
-    if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
-    const h = !inFence && line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    const isFenceLine = /^\s*(```|~~~)/.test(line);
+    if (isFenceLine) inFence = !inFence;
+    const h = !inFence && !isFenceLine && line.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
     if (h) {
       chunks.push(cur);
-      cur = { heading: h[2], level: h[1].length, lines: [] };
-    } else cur.lines.push(line);
+      cur = { heading: h[2], level: h[1].length, lines: [], fence: [] };
+    } else {
+      cur.lines.push(line);
+      cur.fence.push(inFence || isFenceLine);
+    }
   }
   chunks.push(cur);
 
@@ -51,19 +55,24 @@ export function mergeImport(doc, incoming, label) {
   let skipped = 0;
   const sorted = {};
   let parentDef = null;
+  let privLevel = 0;
   for (const c of chunks) {
-    const def = c.heading ? sectionDef(c.heading) : null;
+    // anything under a "(private)" heading stays private: never merged into a public section
+    if (c.heading && privLevel && c.level <= privLevel) privLevel = 0;
+    if (c.heading && !privLevel && /\(private\)\s*$/i.test(c.heading)) privLevel = c.level;
+    const isPriv = privLevel > 0;
+    const def = c.heading && !isPriv ? sectionDef(c.heading) : null;
     if (c.level === 1) parentDef = def;
-    const target = def || (c.level > 1 ? parentDef : null);
-    const keep = c.lines.filter((l) => {
+    const target = isPriv ? null : def || (c.level > 1 ? parentDef : null);
+    // Only skip bullet points that are already in the context file. Never touch code
+    // blocks, and never drop lines just because they repeat inside the incoming text.
+    const keep = c.lines.filter((l, i) => {
       if (!l.trim()) return true;
-      const n = normFact(l);
-      if (!n) return true;
-      if (existing.has(n)) {
+      const bullet = /^\s*([-*+]|\d+\.)\s+/.test(l);
+      if (!c.fence[i] && bullet && existing.has(normFact(l))) {
         skipped++;
         return false;
       }
-      existing.add(n);
       added++;
       return true;
     });
@@ -85,7 +94,8 @@ export function mergeImport(doc, incoming, label) {
         section = { title: 'Imported', lines: [''], startLine: null };
         doc.sections.push(section);
       }
-      sub = c.heading ? `## ${c.heading} (from ${label})` : `## From ${label}`;
+      const priv = isPriv;
+      sub = c.heading ? `## ${c.heading.replace(/\s*\(private\)\s*$/i, '')} (from ${label})${priv ? ' (private)' : ''}` : `## From ${label}`;
       sorted.Imported = (sorted.Imported || 0) + keep.filter((l) => l.trim()).length;
     }
     while (section.lines.length && !section.lines[section.lines.length - 1].trim()) section.lines.pop();

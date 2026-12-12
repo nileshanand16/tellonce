@@ -129,7 +129,9 @@ test('dates: formats, yearless, numeric order, invalid', () => {
   assert.deepEqual(y('03/04/2026', 'mdy'), [new Date(2026, 2, 4).toDateString()]);
   assert.deepEqual(y('27/11/2026', 'mdy'), [new Date(2026, 10, 27).toDateString()], 'unambiguous wins');
   assert.deepEqual(y('31 Feb 2026'), []);
-  assert.deepEqual(y('Mar 2023'), []);
+  assert.deepEqual(y('Mar 2023'), [new Date(2023, 2, 31).toDateString()], 'month-year means end of month');
+  assert.deepEqual(y('Interview round 2 decisions pending'), [], '"decisions" is not December');
+  assert.deepEqual(y('marketing and junior roles may follow'), []);
 });
 
 test('check: stale, expiry, conflicts, numbers, duplicates, secrets, length, markers', () => {
@@ -210,4 +212,55 @@ test('import survives damaged markers', () => {
   const out = serialize(doc);
   assert.match(out, /Keep me/);
   assert.doesNotMatch(out, /tellonce:start/);
+});
+
+test('review #7: env-style names, separators and quoted values are fully redacted', () => {
+  const cases = {
+    'DB_PASSWORD=hunter22x': 'DB_PASSWORD=[redacted]',
+    'MYSQL_PWD=Tr0ub4dor&3': 'MYSQL_PWD=[redacted]',
+    'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY': 'AWS_SECRET_ACCESS_KEY=[redacted]',
+    'My password is: hunter22': 'My password is: [redacted]',
+    'Password -> s3cr3t!!': 'Password -> [redacted]',
+    'password: "correct horse battery"': 'password: "[redacted]"',
+    'password: abc,def123': 'password: [redacted]',
+  };
+  for (const [input, want] of Object.entries(cases)) assert.equal(redactLine(input).text, want, input);
+});
+
+test('review #8: private at any heading level, fail closed on open fences, titles redacted', () => {
+  const src = '# About me\n- pub\n## Job search (private)\n- secret job\n### deeper\n- deeper secret\n## Next\n- pub again\n```\nnever closed\n# Vault (private)\n- vault secret\n# Contact me@example.com\n- x\n';
+  const { text } = render(src);
+  assert.match(text, /pub again/);
+  assert.doesNotMatch(text, /secret|me@example\.com/);
+  assert.match(text, /# Contact \[redacted\]/);
+});
+
+test('review #12: add never lands in a private section', () => {
+  const doc = parse('# About me (private)\n- hidden\n');
+  addBullet(doc, 'about', 'Public fact');
+  const out = serialize(doc);
+  assert.match(render(out).text, /Public fact/);
+});
+
+test('review #4: import keeps code blocks and repeated lines intact', () => {
+  const doc = parse(TEMPLATE);
+  const code = '```js\nif (a) {\n  return x;\n}\nif (b) {\n  return x;\n}\n```';
+  mergeImport(doc, `# My rules\n${code}\n## Team A\n- Review PRs\n## Team B\n- Review PRs\n`, 't');
+  const out = serialize(doc);
+  assert.ok(out.includes(code), 'code block unchanged');
+  assert.equal(out.split('- Review PRs').length, 3, 'repeated bullets under different headings kept');
+});
+
+test('review #4b: imported private headings stay private', () => {
+  const doc = parse(TEMPLATE);
+  mergeImport(doc, '# About me (private)\n- secret bio\n## sub\n- deeper\n# Random (private)\n- r\n# My rules\n- pub\n', 't');
+  const { text } = render(serialize(doc));
+  assert.match(text, /pub/);
+  assert.doesNotMatch(text, /secret bio|deeper|- r\b/);
+});
+
+test('private key blocks are redacted whole', () => {
+  const { text } = render('# About me\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbn+NzaC1/rZXk\nQyNTUxOQ+AAAA\n-----END OPENSSH PRIVATE KEY-----\n- after\n');
+  assert.match(text, /\[redacted private key\]\n- after/);
+  assert.doesNotMatch(text, /b3Blbn|QyNTUx|END OPENSSH|\+/);
 });

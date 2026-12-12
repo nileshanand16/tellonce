@@ -30,6 +30,10 @@ Edit it, then run \`tellonce sync\` to update every AI tool. Text above the firs
 
 const FENCE = /^\s*(```|~~~)/;
 const H1 = /^# (.+?)\s*#*\s*$/;
+const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+// A "(private)" heading always counts as a heading, even inside a code block that
+// was never closed: when in doubt, keep things private (fail closed).
+export const PRIVATE_HEADING = /^(#{1,6})\s+.*\(private\)\s*#*\s*$/i;
 
 /** Parse into { preamble: string[], sections: [{ title, lines: string[], startLine }] } */
 export function parse(text) {
@@ -46,6 +50,7 @@ export function parse(text) {
       return;
     }
     if (FENCE.test(line)) inFence = !inFence;
+    if (inFence && /^# /.test(line) && PRIVATE_HEADING.test(line)) inFence = false;
     const m = !inFence && !inComment ? line.match(H1) : null;
     if (m) {
       cur = { title: m[1].trim(), lines: [], startLine: i + 1 };
@@ -92,12 +97,12 @@ export function sectionDef(keyOrTitle) {
 export function findSection(doc, key) {
   const def = sectionDef(key);
   if (def) {
-    const hit = doc.sections.find((s) => normTitle(s.title) === normTitle(def.title));
+    const hit = doc.sections.find((s) => normTitle(s.title) === normTitle(def.title) && !isPrivateSection(s.title));
     if (hit) return hit;
     const loose = doc.sections.find((s) => sectionDef(s.title) === def && !isPrivateSection(s.title));
     if (loose) return loose;
   }
-  return doc.sections.find((s) => normTitle(s.title) === normTitle(key)) || null;
+  return doc.sections.find((s) => normTitle(s.title) === normTitle(key) && !isPrivateSection(s.title)) || null;
 }
 
 /** Ensure a standard section exists; returns it. */
@@ -151,17 +156,22 @@ export function normFact(t) {
     .trim();
 }
 
-/** All bullet / text lines with their 1-based line numbers in the file. */
+/**
+ * All text lines with their 1-based line numbers and whether they are private.
+ * Private = preamble, inside <!-- private --> blocks, or under a "(private)" heading
+ * of any level (until the next heading of the same or higher level).
+ */
 export function contentLines(text) {
   const out = [];
   let inFence = false;
   let inComment = false;
   let inPrivate = false;
   let section = null;
-  let sectionPrivate = false;
+  let privLevel = 0; // level of the "(private)" heading we are under, 0 = none
   let preamble = true;
-  text.split('\n').forEach((line, i) => {
+  text.replace(/\r\n/g, '\n').split('\n').forEach((line, i) => {
     if (FENCE.test(line)) inFence = !inFence;
+    if (inFence && PRIVATE_HEADING.test(line)) inFence = false;
     if (/<!--\s*private\s*-->/i.test(line)) inPrivate = true;
     const wasPrivate = inPrivate;
     if (/<!--\s*\/private\s*-->/i.test(line)) inPrivate = false;
@@ -173,15 +183,19 @@ export function contentLines(text) {
       if (line.includes('-->')) inComment = false;
       return;
     }
-    const h = !inFence && line.match(H1);
+    const h = !inFence && line.match(HEADING);
     if (h) {
-      section = h[1].trim();
-      sectionPrivate = isPrivateSection(section);
-      preamble = false;
+      const level = h[1].length;
+      if (level === 1) {
+        section = h[2].trim();
+        preamble = false;
+      }
+      if (privLevel && level <= privLevel) privLevel = 0;
+      if (!privLevel && PRIVATE_HEADING.test(line)) privLevel = level;
       return;
     }
-    if (!line.trim() || /^#{2,6}\s/.test(line)) return;
-    out.push({ line: i + 1, text: line, section, private: wasPrivate || sectionPrivate || preamble, preamble, inFence });
+    if (!line.trim()) return;
+    out.push({ line: i + 1, text: line, section, private: wasPrivate || privLevel > 0 || preamble, preamble, inFence });
   });
   return out;
 }

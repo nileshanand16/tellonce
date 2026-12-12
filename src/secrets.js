@@ -8,12 +8,18 @@
 
 const ALLOW = /<!--\s*allow\s*-->/i;
 
-// label + separator + value, e.g. "password: x", "API key = x", "pin is 1234"
-const LABELLED =
-  /\b(password|passwd|pwd|pw|passcode|passphrase|pass code|pin|otp|secret|secret key|client secret|api[ _-]?key|apikey|access[ _-]?key|access[ _-]?token|auth[ _-]?token|refresh[ _-]?token|token|credentials?|key)\b(?:\s*\([^)]*\))?\s*(?:is|:|=|-|–|—|→)\s*["'`]?([^\s"'`,;)]{3,})/gi;
-
+// label + separator + value, e.g. "password: x", "DB_PASSWORD=x", "API key -> x", "pin is 1234".
+// Env-style names (DB_PASSWORD, AWS_SECRET_ACCESS_KEY) are matched through the prefix/suffix parts.
+const LABEL_WORDS =
+  'password|passwd|pwd|pw|passcode|passphrase|pass code|pin|otp|secret|secret key|client secret|api[ _-]?key|apikey|access[ _-]?key|access[ _-]?token|auth[ _-]?token|refresh[ _-]?token|token|credentials?|key';
+const VALUE = String.raw`(?:"([^"]+)"|'([^']+)'|` + '`([^`]+)`' + String.raw`|([^\s"'` + '`' + String.raw`]+))`;
+const LABELLED = new RegExp(
+  String.raw`(?<![A-Za-z0-9])(?:[A-Za-z0-9]+[_-])*(${LABEL_WORDS})(?:[_-][A-Za-z0-9]+)*(?![A-Za-z0-9])(?:\s*\([^)]*\))?\s*(?:\bis\b\s*:?|=>|->|:|=|-|–|—|→)\s*` + VALUE,
+  'gi'
+);
 // "password Hunter22!" without a separator: only when the value has a digit or symbol
-const LOOSE = /\b(password|passwd|pwd|passcode|passphrase)\s+["'`]?([^\s"'`,;)]*[\d@#$%^&*!][^\s"'`,;)]*)/gi;
+const LOOSE = /(?<![A-Za-z0-9])(password|passwd|pwd|passcode|passphrase)\s+["'`]?([^\s"'`]*[\d@#$%^&*!][^\s"'`]*)/gi;
+const AWS_SECRET = /(?<![A-Za-z0-9/+])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])/g;
 
 const NOT_VALUES = /^(redacted|\[redacted\]|none|n\/?a|null|empty|xxx+|\*+|\.{3}|<.*>|manager|reset|protected|required|less|less\.?)$/i;
 
@@ -111,7 +117,11 @@ export function scanLine(line) {
   for (const t of TOKENS) for (const m of line.matchAll(t.re)) push('secret', t.name, m[0], m.index);
   for (const re of [LABELLED, LOOSE]) {
     for (const m of line.matchAll(re)) {
-      const value = m[2];
+      // quoted values are taken whole; unquoted ones lose trailing punctuation
+      let value = re === LABELLED ? m[2] ?? m[3] ?? m[4] ?? m[5] : m[2];
+      if (!value) continue;
+      if (re === LOOSE || m[5] !== undefined) value = value.replace(/[.,;:)\]}>]+$/, '');
+      if (value.length < 3) continue;
       if (NOT_VALUES.test(value)) continue;
       // "PIN code 560001" style postcodes and "token count" style words are not secrets
       if (/^pin$/i.test(m[1]) && /^\d{6}$/.test(value) && /pin\s*code/i.test(m[0])) continue;
@@ -121,7 +131,7 @@ export function scanLine(line) {
       if (pinLike && !/^\d{4,8}$/.test(value)) continue;
       // generic labels ("token", "key", "secret") need a value that looks like a key, not a word
       if (!passwordLike && !pinLike && !(value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value))) continue;
-      push('secret', m[1].toLowerCase(), value, m.index + m[0].lastIndexOf(value));
+      push('secret', label, value, m.index + m[0].lastIndexOf(value));
     }
   }
   for (const m of line.matchAll(CARD_CANDIDATE)) {
@@ -138,6 +148,11 @@ export function scanLine(line) {
   for (const m of line.matchAll(PHONE_CANDIDATE)) {
     const v = m[0].trim();
     if (isPhone(v)) push('personal', 'phone', v, m.index);
+  }
+  if (/aws|secret/i.test(line)) {
+    for (const m of line.matchAll(AWS_SECRET)) {
+      if (/[a-z]/.test(m[0]) && /[A-Z]/.test(m[0]) && /\d/.test(m[0])) push('secret', 'AWS secret key', m[0], m.index);
+    }
   }
   for (const m of line.matchAll(LONG_RANDOM)) {
     if (looksRandom(m[0])) push('secret', 'possible key', m[0], m.index);

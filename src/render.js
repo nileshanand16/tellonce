@@ -1,61 +1,122 @@
 // Turns the context file into the text an AI tool sees:
 // private parts removed, comments stripped, secrets redacted.
-import { parse, isPrivateSection, sectionDef } from './context.js';
+import { sectionDef, PRIVATE_HEADING } from './context.js';
 import { redactLine } from './secrets.js';
 
 const FENCE = /^\s*(```|~~~)/;
+const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+const OUR_MARKERS = /<!--\s*(tellonce:(start|end)|Managed by Tell Once)[\s\S]*?-->/gi;
 
 /**
+ * @param {string} source
+ * @param {{ redact?: boolean, sections?: string[]|null }} opts  sections: only these standard keys
  * @returns {{ text: string, redactions: number, lines: number }}
  */
 export function render(source, { redact = true, sections = null } = {}) {
-  // 1. drop private blocks
-  let text = source
-    .replace(/\r\n/g, '\n')
-    .replace(/<!--\s*private\s*-->[\s\S]*?(<!--\s*\/private\s*-->|$)/gi, '')
-    // never nest our own markers if someone pasted a synced file in
-    .replace(/^.*<!--\s*(tellonce:(start|end)|Managed by Tell Once)[\s\S]*?-->.*$/gim, '');
-  const doc = parse(text);
-  const out = [];
   let redactions = 0;
-  for (const s of doc.sections) {
-    if (isPrivateSection(s.title)) continue;
-    if (sections) {
-      const def = sectionDef(s.title);
-      if (!def || !sections.includes(def.key)) continue;
-    }
-    const body = [];
-    let inFence = false;
-    let inComment = false;
-    for (let line of s.lines) {
-      if (FENCE.test(line)) inFence = !inFence;
-      if (!inFence) {
-        // multi-line comments
-        if (inComment) {
-          if (line.includes('-->')) {
-            inComment = false;
-            line = line.slice(line.indexOf('-->') + 3);
-          } else continue;
-        }
-        if (redact) {
-          const r = redactLine(line);
-          redactions += r.hits.length;
-          line = r.text;
-        }
-        line = line.replace(/<!--[\s\S]*?-->/g, '');
-        if (line.includes('<!--')) {
-          inComment = true;
-          line = line.slice(0, line.indexOf('<!--'));
-        }
-        line = line.replace(/\s+$/, '');
-      } else if (redact) {
-        const r = redactLine(line);
-        redactions += r.hits.length;
-        line = r.text;
+  let src = source.replace(/\r\n/g, '\n');
+  if (redact) {
+    // a private key block goes as one piece, never line by line
+    src = src.replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, () => {
+      redactions++;
+      return '[redacted private key]';
+    });
+  }
+  const lines = src.split('\n');
+  const out = []; // [{ h1: title } | { line }]
+  let inFence = false;
+  let inComment = false;
+  let inPrivateBlock = false;
+  let privLevel = 0;
+  let started = false; // preamble is never synced
+  let skipSection = false;
+
+  const clean = (line) => {
+    if (!redact) return line;
+    const r = redactLine(line);
+    redactions += r.hits.length;
+    return r.text;
+  };
+
+  for (let raw of lines) {
+    let line = raw.replace(OUR_MARKERS, '');
+    // private blocks (outside code fences)
+    if (!inFence) {
+      if (inPrivateBlock) {
+        const end = line.search(/<!--\s*\/private\s*-->/i);
+        if (end === -1) continue;
+        inPrivateBlock = false;
+        line = line.slice(end).replace(/<!--\s*\/private\s*-->/i, '');
       }
-      body.push(line);
+      // same-line private block, possibly several
+      line = line.replace(/<!--\s*private\s*-->[\s\S]*?<!--\s*\/private\s*-->/gi, '');
+      const open = line.search(/<!--\s*private\s*-->/i);
+      if (open !== -1) {
+        inPrivateBlock = true;
+        line = line.slice(0, open);
+      }
     }
-    // trim blank edges, collapse 3+ blank lines
+    if (FENCE.test(line)) inFence = !inFence;
+    if (inFence && PRIVATE_HEADING.test(line)) inFence = false; // fail closed
+    const h = !inFence && !inComment ? line.match(HEADING) : null;
+    if (h) {
+      const level = h[1].length;
+      if (privLevel && level <= privLevel) privLevel = 0;
+      if (level === 1) {
+        started = true;
+        privLevel = 0;
+        skipSection = false;
+        if (sections) {
+          const def = sectionDef(h[2]);
+          skipSection = !def || !sections.includes(def.key);
+        }
+      }
+      if (!privLevel && PRIVATE_HEADING.test(line)) {
+        privLevel = level;
+        continue;
+      }
+      if (privLevel || skipSection || !started) continue;
+      if (level === 1) out.push({ h1: clean(h[2].trim()) });
+      else out.push({ line: clean(line.replace(/\s+$/, '')) });
+      continue;
+    }
+    if (!started || privLevel || skipSection) {
+      // still track comments so a comment opened in a skipped part is closed properly
+      if (!inFence) {
+        if (inComment && line.includes('-->')) inComment = false;
+        else if (!inComment && line.includes('<!--') && !line.slice(line.lastIndexOf('<!--')).includes('-->')) inComment = true;
+      }
+      continue;
+    }
+    if (!inFence) {
+      if (inComment) {
+        const end = line.indexOf('-->');
+        if (end === -1) continue;
+        inComment = false;
+        line = line.slice(end + 3);
+      }
+      line = clean(line).replace(/<!--[\s\S]*?-->/g, '');
+      const open = line.indexOf('<!--');
+      if (open !== -1) {
+        inComment = true;
+        line = line.slice(0, open);
+      }
+      line = line.replace(/\s+$/, '');
+    } else {
+      line = clean(line);
+    }
+    out.push({ line });
+  }
+
+  // assemble: drop empty sections, trim and collapse blank lines
+  const blocks = [];
+  for (const item of out) {
+    if (item.h1 !== undefined) blocks.push({ title: item.h1, body: [] });
+    else if (blocks.length) blocks[blocks.length - 1].body.push(item.line);
+  }
+  const parts = [];
+  for (const b of blocks) {
+    const body = b.body;
     while (body.length && !body[0].trim()) body.shift();
     while (body.length && !body[body.length - 1].trim()) body.pop();
     if (!body.length) continue;
@@ -64,16 +125,15 @@ export function render(source, { redact = true, sections = null } = {}) {
       if (!l.trim() && collapsed.length && !collapsed[collapsed.length - 1].trim()) continue;
       collapsed.push(l);
     }
-    out.push(`# ${s.title}`, '', ...collapsed, '');
+    parts.push(`# ${b.title}`, '', ...collapsed, '');
   }
-  const result = out.join('\n').trim() + '\n';
-  return { text: result, redactions, lines: result.trim() ? result.trim().split('\n').length : 0 };
+  const text = parts.join('\n').trim() + '\n';
+  return { text, redactions, lines: text.trim() ? text.trim().split('\n').length : 0 };
 }
 
 /** A short plain-text version for chat apps (ChatGPT custom instructions, Claude.ai). */
 export function renderShort(source, { max = 1500 } = {}) {
   const { text } = render(source, { sections: ['about', 'rules'] });
-  // headings become "About me:" style labels
   const out = [];
   for (const l of text.split('\n')) {
     if (!l.trim()) continue;

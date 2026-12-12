@@ -74,7 +74,7 @@ A tool is switched on when its folder exists. Change it with `tellonce targets e
 - Never synced.
 ```
 
-- `# Anything (private)`: a section that is never synced
+- `# Anything (private)` or `## Anything (private)`: a section (at any heading level) that is never synced
 - `<!-- private -->` ... `<!-- /private -->`: lines that are never synced
 - `<!-- allow -->` at the end of a line: share it even if it looks like personal data
 - `(until 31 Dec 2026)`: `check` flags the line after that date
@@ -100,7 +100,7 @@ The plugin includes the CLI, so you do not need the npm install for Claude Code.
 tellonce init [--import <file>...] [--no-discover]
 tellonce import <file>... | -               # - reads stdin (paste ChatGPT custom instructions)
 tellonce sync [--project [dir]] [--dry-run]
-tellonce add <about|rules|projects|decisions> "<fact>"
+tellonce add <about|rules|projects|decisions> "<fact>" [--stdin]
 tellonce replace "<old>" "<new>" [--dry-run]
 tellonce remove "<text>"
 tellonce check [--json]
@@ -108,20 +108,20 @@ tellonce status [--json]
 tellonce show [--synced]
 tellonce export --short [--max 1500] [--copy]
 tellonce private on|off|status [--session <id>] [--all] [--hours 12]
-tellonce restore [<number>] [--dry-run]
+tellonce restore [<id>] [--dry-run] [--force]
 tellonce unsync [--dry-run]
 tellonce targets [enable|disable <tool>]
 tellonce edit | path | version | help
 ```
 
-`add`, `replace` and `remove` sync automatically (`--no-sync` to skip). `TELLONCE_HOME` moves the data folder (default `~/.tellonce`).
+`add`, `replace` and `remove` sync automatically (`--no-sync` to skip). `restore` refuses to undo an older change that newer changes depend on unless you add `--force`. `TELLONCE_HOME` moves the data folder (default `~/.tellonce`).
 
 ## Privacy: what to know
 
 - Tell Once makes no network requests. Your data lives in `~/.tellonce/` and in the tool files listed above.
 - **Your AI tools do send what they read to their providers.** Whatever is synced into CLAUDE.md, AGENTS.md or GEMINI.md reaches Anthropic, OpenAI or Google when you use those tools. That is why private sections and redaction exist.
 - **Redaction is pattern matching, not a guarantee.** It catches labelled secrets (`password: ...`, `token = ...`), common API key formats (OpenAI, Anthropic, GitHub, AWS, Stripe, Slack, Google and more), passwords in URLs, card numbers, phone numbers, emails, and Aadhaar/PAN/SSN numbers. It does **not** understand secrets written in a normal sentence, street addresses, or formats it has no pattern for. Keep real secrets in a password manager, not in your context.
-- Backups of changed files are kept in `~/.tellonce/backups/` (the last 20 per file). They can contain anything the original files contained.
+- Backups of changed files are kept in `~/.tellonce/backups/` (the last 20 per file), and each tool file's pre-Tell-Once copy in `~/.tellonce/originals/`. They can contain anything the original files contained, so they are readable only by you (on macOS and Linux).
 
 ## Known limits
 
