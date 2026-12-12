@@ -88,7 +88,7 @@ Full example: [`examples/context.md`](examples/context.md).
 /plugin install tellonce@tellonce
 ```
 
-The plugin includes the CLI, so you do not need the npm install for Claude Code. It adds:
+The plugin includes the CLI, so you do not need the npm install for Claude Code. The npm package is the CLI only; the plugin always comes from this repository. It adds:
 
 - a short note at the start of each session: your context is managed, this session's id, private mode, health issues
 - the **capture** skill: Claude asks *Save to your context?* (Yes / No / Edit) and saves only on yes
@@ -125,6 +125,8 @@ tellonce check [--json]
 tellonce status [--json]
 tellonce show [--synced]
 tellonce export --short [--max 1500] [--copy]
+tellonce projects [all | chosen | on [dir] | off [dir] | reset]
+tellonce session on|off|status --session <id>
 tellonce private on|off|status [--session <id>] [--all] [--hours 12]
 tellonce restore [<id>] [--dry-run] [--force]
 tellonce unsync [--dry-run]
@@ -159,8 +161,11 @@ rm -rf ~/.tellonce           # only if you also want your context file and backu
 ## Development
 
 ```sh
-npm test   # node:test, no dependencies
+npm install      # dev tools only (Biome, TypeScript); the CLI itself has no dependencies
+npm run check    # typecheck, lint and all tests
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out and the rules every change follows.
 
 ## License
 

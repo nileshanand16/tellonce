@@ -15,21 +15,27 @@ and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.
 - Run: `node bin/tellonce <command>` (e.g. `node bin/tellonce help`)
 - Test: `npm test`
 - Type check: `npm run typecheck` (JSDoc types checked by tsc, no build output)
-- Lint: `npm run lint`, format: `npm run format` (Biome, default style)
+- Lint: `npm run lint`, format: `npm run format` (Biome `check`: format, lint, import order)
 - All checks: `npm run check`
 
 ## Project Structure
 - `bin/tellonce` - CommonJS launcher (see `bin/package.json`), checks Node version, imports `src/cli.js`
-- `src/cli.js` - argument parsing, `commands` map, `main()` dispatch, help text
+- `src/cli.js` - argument parsing and `main()` dispatch only
+- `src/commands/` - one file per group of CLI commands, all registered in `src/commands/index.js`
+  - `setup.js` init, import, sync, unsync · `edit.js` add, replace, remove, edit
+  - `inspect.js` check, status, show, export · `claude.js` projects, session
+  - `privacy.js` private, restore, targets · `help.js` help, version, path
+  - `shared.js` input reading, private mode guard, `doSync`/`saveAndSync` · `output.js` colors and printing
 - `src/context.js` - parse/serialize the context markdown, sections, private headings
 - `src/sync.js` - writes the marker block (`<!-- tellonce:start/end -->`) into tool files; `unsync`
 - `src/render.js` - what tools see (redacts secrets, drops private sections); `--short` export
 - `src/check.js` - health check: length, stale dates, conflicts, duplicates, secrets
 - `src/secrets.js` - secret detection and masking
 - `src/importer.js` - discovers and merges existing CLAUDE.md / AGENTS.md / GEMINI.md
-- `src/privacy.js` - per-session private (off the record) mode
+- `src/privacy.js` - private (off the record) mode, per session or everywhere
+- `src/sessions.js` - Claude Code sessions with the context switched off
 - `src/restore.js` - undo by operation id from backups
-- `src/config.js` - tool targets (`TOOLS`, `PROJECT_TOOLS`), config load/save
+- `src/config.js` - tool targets (`TOOLS`, `PROJECT_TOOLS`), per-project rules, config load/save
 - `src/util.js` - paths, atomic writes, backups, originals, lock, env overrides
 - Plugin side: `.claude-plugin/`, `commands/*.md`, `skills/capture/`, `hooks/hooks.json` -> `scripts/session-start.js`
 
@@ -39,7 +45,7 @@ and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.
 - Synchronous fs calls throughout; keep that consistent.
 - Errors: throw `UserError` for anything the user caused (exit 1, message only). Anything else is
   "Unexpected error" (exit 70; stack shown with `TELLONCE_DEBUG=1`).
-- Every mutating command runs inside `withLock()` (see `MUTATING` in `src/cli.js`).
+- Every command that writes state is registered with `mutating: true`, so `main()` runs it inside `withLock()`.
 - Writes to tool files must go through `backup()` and `saveOriginal()` first, and `writeText()` (atomic).
 - User-facing text: plain, short sentences, no dashes as punctuation.
 
@@ -52,5 +58,5 @@ and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.
 ## Conventions
 - Commits: one plain-English sentence describing the change, often listing several fixes
   separated by commas or semicolons. No Conventional Commits prefixes.
-- Single `main` branch, pushed to `origin/main`.
+- Every change goes on its own branch and reaches `main` through a pull request with green CI.
 - Never commit real context files: `context.md`, `*_CONTEXT.md`, `CLAUDE.md` and `.claude/` are gitignored.
