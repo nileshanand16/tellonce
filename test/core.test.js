@@ -73,7 +73,7 @@ test("preamble lines are marked and treated as private", () => {
 });
 
 const SECRET = [
-	"Portfolio password: Nil@2024",
+	"Portfolio password: Fake@2099pass",
 	"my pw is hunter22",
 	"password Hunter22!",
 	"pin: 4821",

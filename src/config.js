@@ -42,7 +42,7 @@ export function targetPath(t) {
 	return path.join(def.dir(), def.file);
 }
 
-export function defaultConfig() {
+function defaultConfig() {
 	const targets = Object.entries(TOOLS).map(([tool, t]) => ({
 		tool,
 		enabled: tool === "claude" || exists(t.dir()),
