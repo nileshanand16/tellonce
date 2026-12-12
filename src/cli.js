@@ -476,6 +476,7 @@ const commands = {
 };
 
 function copyToClipboard(text) {
+  /** @type {Array<[string, string[]]>} */
   const tries =
     process.platform === 'darwin'
       ? [['pbcopy', []]]

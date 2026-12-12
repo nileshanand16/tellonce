@@ -14,6 +14,7 @@ function sandbox({ tools = ['.claude', '.codex'] } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tl-')));
   const home = path.join(root, 'home');
   for (const t of tools) fs.mkdirSync(path.join(home, t), { recursive: true });
+  /** @type {NodeJS.ProcessEnv} */
   const env = { ...process.env, TELLONCE_HOME: path.join(root, 'tl'), TELLONCE_USER_HOME: home, NO_COLOR: '1', TELLONCE_TODAY: '2026-12-13' };
   delete env.CLAUDE_CONFIG_DIR;
   delete env.CODEX_HOME;
