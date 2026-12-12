@@ -4,9 +4,9 @@ import { render } from './render.js';
 import { TOOLS, PROJECT_TOOLS } from './config.js';
 import { expandHome, readText, writeText, backup, exists, hash, paths, readJson, writeJson } from './util.js';
 
-export const START = '<!-- onecontext:start -->';
-export const END = '<!-- onecontext:end -->';
-const NOTE = '<!-- Managed by onecontext. Edit ~/.onecontext/context.md and run `onecontext sync`. Changes here are overwritten. -->';
+export const START = '<!-- tellonce:start -->';
+export const END = '<!-- tellonce:end -->';
+const NOTE = '<!-- Managed by tellonce. Edit ~/.tellonce/context.md and run `tellonce sync`. Changes here are overwritten. -->';
 
 export function block(body) {
   return `${START}\n${NOTE}\n\n${body.trim()}\n\n${END}`;
@@ -33,7 +33,7 @@ export function removeBlock(existing) {
 }
 
 function cursorFile(body) {
-  return `---\ndescription: Personal context from onecontext (who I am, my rules, projects, decisions)\nalwaysApply: true\n---\n\n${block(body)}\n`;
+  return `---\ndescription: Personal context from tellonce (who I am, my rules, projects, decisions)\nalwaysApply: true\n---\n\n${block(body)}\n`;
 }
 
 /** Keep a project-level file out of git without touching the shared .gitignore. */

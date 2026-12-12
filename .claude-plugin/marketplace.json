@@ -1,9 +1,9 @@
 {
-  "name": "onecontext",
-  "owner": { "name": "onecontext" },
+  "name": "tellonce",
+  "owner": { "name": "tellonce" },
   "plugins": [
     {
-      "name": "onecontext",
+      "name": "tellonce",
       "source": "./",
       "description": "One context file you own, synced to every AI tool. Asks before saving anything new."
     }

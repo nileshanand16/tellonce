@@ -5,14 +5,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const BIN = path.resolve('bin/onecontext');
+const BIN = path.resolve('bin/tellonce');
 
 function sandbox() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-'));
   const home = path.join(root, 'home');
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
-  const env = { ...process.env, ONECONTEXT_HOME: path.join(root, 'oc'), ONECONTEXT_USER_HOME: home, NO_COLOR: '1' };
+  const env = { ...process.env, TELLONCE_HOME: path.join(root, 'oc'), TELLONCE_USER_HOME: home, NO_COLOR: '1' };
   const run = (...args) => spawnSync('node', [BIN, ...args], { env, encoding: 'utf8' });
   return { root, home, run };
 }
@@ -59,8 +59,8 @@ test('project sync writes a Cursor rule and keeps it out of git', () => {
   const proj = path.join(root, 'proj');
   fs.mkdirSync(path.join(proj, '.git/info'), { recursive: true });
   assert.equal(run('sync', '--project', proj).status, 0);
-  const rule = fs.readFileSync(path.join(proj, '.cursor/rules/onecontext.mdc'), 'utf8');
+  const rule = fs.readFileSync(path.join(proj, '.cursor/rules/tellonce.mdc'), 'utf8');
   assert.match(rule, /alwaysApply: true/);
   assert.match(rule, /Prefer TypeScript/);
-  assert.match(fs.readFileSync(path.join(proj, '.git/info/exclude'), 'utf8'), /\.cursor\/rules\/onecontext\.mdc/);
+  assert.match(fs.readFileSync(path.join(proj, '.git/info/exclude'), 'utf8'), /\.cursor\/rules\/tellonce\.mdc/);
 });

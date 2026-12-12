@@ -1,9 +1,9 @@
 {
-  "name": "onecontext",
+  "name": "tellonce",
   "version": "0.1.0",
   "description": "One context file you own, synced to Claude Code, Codex, Cursor and more. Local only.",
   "type": "module",
-  "bin": { "onecontext": "bin/onecontext" },
+  "bin": { "tellonce": "bin/tellonce" },
   "files": ["bin", "src", "README.md", "LICENSE"],
   "scripts": { "test": "node --test test/*.test.js" },
   "engines": { "node": ">=18" },

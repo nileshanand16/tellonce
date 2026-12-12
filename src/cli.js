@@ -22,23 +22,23 @@ const c = {
   cyan: (s) => (tty ? `\x1b[36m${s}\x1b[0m` : s),
 };
 
-const HELP = `${c.bold('onecontext')} ${VERSION}: one context file, synced to every AI tool.
+const HELP = `${c.bold('Tell Once')} ${VERSION}: tell your AI once, every tool remembers.
 
 ${c.bold('Usage')}
-  onecontext init [--import <file>...] [--no-discover]   Create ~/.onecontext/context.md (imports CLAUDE.md, AGENTS.md if found)
-  onecontext import <file>... | -                        Import more context (use - to paste, e.g. ChatGPT custom instructions)
-  onecontext sync [--project [dir]] [--dry-run]          Write your context into every tool's file
-  onecontext check                                       Health check: length, stale dates, conflicts, secrets
-  onecontext add <section> "<fact>" [--no-sync]          Add a fact. Sections: about, rules, projects, decisions
-  onecontext replace "<old>" "<new>" [--no-sync]         Change text everywhere it appears (e.g. "4.7 years" "5 years")
-  onecontext remove "<text>" [--no-sync]                 Delete the line containing this text
-  onecontext show [--synced]                             Print the file (or exactly what your AI tools see)
-  onecontext export --short [--max 1500] [--copy]        Short version for ChatGPT / Claude.ai custom instructions
-  onecontext private on|off|status [--hours 12]          Off the record: nothing gets saved while on
-  onecontext status                                      Where things are, what is synced, what needs attention
-  onecontext targets [enable|disable <tool>]             Choose which tools to sync (${Object.keys(TOOLS).join(', ')})
-  onecontext edit                                        Open the file in $EDITOR
-  onecontext path                                        Print the context file path
+  tellonce init [--import <file>...] [--no-discover]   Create ~/.tellonce/context.md (imports CLAUDE.md, AGENTS.md if found)
+  tellonce import <file>... | -                        Import more context (use - to paste, e.g. ChatGPT custom instructions)
+  tellonce sync [--project [dir]] [--dry-run]          Write your context into every tool's file
+  tellonce check                                       Health check: length, stale dates, conflicts, secrets
+  tellonce add <section> "<fact>" [--no-sync]          Add a fact. Sections: about, rules, projects, decisions
+  tellonce replace "<old>" "<new>" [--no-sync]         Change text everywhere it appears (e.g. "4.7 years" "5 years")
+  tellonce remove "<text>" [--no-sync]                 Delete the line containing this text
+  tellonce show [--synced]                             Print the file (or exactly what your AI tools see)
+  tellonce export --short [--max 1500] [--copy]        Short version for ChatGPT / Claude.ai custom instructions
+  tellonce private on|off|status [--hours 12]          Off the record: nothing gets saved while on
+  tellonce status                                      Where things are, what is synced, what needs attention
+  tellonce targets [enable|disable <tool>]             Choose which tools to sync (${Object.keys(TOOLS).join(', ')})
+  tellonce edit                                        Open the file in $EDITOR
+  tellonce path                                        Print the context file path
 
 ${c.bold('Everything stays on this computer.')} No server, no account.`;
 
@@ -71,7 +71,7 @@ class UserError extends Error {}
 function requireContext() {
   const file = paths.context();
   const text = readText(file);
-  if (text == null) throw new UserError(`No context file yet. Run ${c.bold('onecontext init')} first.`);
+  if (text == null) throw new UserError(`No context file yet. Run ${c.bold('tellonce init')} first.`);
   return { file, text };
 }
 
@@ -147,17 +147,17 @@ const commands = {
     saveConfig(config);
     console.log(`${fresh ? 'Created' : 'Updated'} ${c.bold(tildify(file))}`);
     const enabled = config.targets.filter((t) => t.enabled).map((t) => TOOLS[t.tool]?.label || t.tool);
-    console.log(`Sync targets: ${enabled.join(', ') || 'none'} ${c.dim('(change with `onecontext targets`)')}`);
+    console.log(`Sync targets: ${enabled.join(', ') || 'none'} ${c.dim('(change with `tellonce targets`)')}`);
     const { findings } = check(serialize(doc), { maxLines: config.maxLines });
     if (findings.length) {
       console.log(`\n${c.bold('Health check')}`);
       printFindings(findings);
     }
-    console.log(`\nNext: review the file (${c.bold('onecontext edit')}), then run ${c.bold('onecontext sync')}.`);
+    console.log(`\nNext: review the file (${c.bold('tellonce edit')}), then run ${c.bold('tellonce sync')}.`);
   },
 
   import({ args, flags }) {
-    if (!args.length) throw new UserError('Usage: onecontext import <file>... (or - to paste from stdin)');
+    if (!args.length) throw new UserError('Usage: tellonce import <file>... (or - to paste from stdin)');
     return commands.init({ flags: { ...flags, import: args, 'no-discover': true } });
   },
 
@@ -166,7 +166,7 @@ const commands = {
     const config = loadConfig();
     const { findings } = check(text, { maxLines: config.maxLines });
     const secrets = findings.filter((f) => f.type === 'secret' && f.level === 'error');
-    if (secrets.length) console.log(c.yellow(`! ${secrets.length} secret(s) found. They will be redacted. Run \`onecontext check\` to see where.`));
+    if (secrets.length) console.log(c.yellow(`! ${secrets.length} secret(s) found. They will be redacted. Run \`tellonce check\` to see where.`));
     doSync(text, config, flags);
   },
 
@@ -182,9 +182,9 @@ const commands = {
   add({ args, flags }) {
     const [sectionKey, ...rest] = args;
     const fact = rest.join(' ').trim();
-    if (!sectionKey || !fact) throw new UserError(`Usage: onecontext add <section> "<fact>"\nSections: ${SECTIONS.map((s) => s.key).join(', ')} (or any section title)`);
+    if (!sectionKey || !fact) throw new UserError(`Usage: tellonce add <section> "<fact>"\nSections: ${SECTIONS.map((s) => s.key).join(', ')} (or any section title)`);
     const ps = privateStatus();
-    if (ps.on) throw new UserError(`Private mode is on until ${new Date(ps.until).toLocaleString()}. Nothing was saved. Turn it off with \`onecontext private off\`.`);
+    if (ps.on) throw new UserError(`Private mode is on until ${new Date(ps.until).toLocaleString()}. Nothing was saved. Turn it off with \`tellonce private off\`.`);
     const hits = scanLine(fact).filter((h) => h.kind === 'secret');
     if (hits.length && !flags.force) throw new UserError(`That looks like a secret (${hits.map((h) => `${h.name}: ${mask(h.value)}`).join(', ')}). Not saved. Use --force to save it anyway.`);
 
@@ -209,7 +209,7 @@ const commands = {
 
   replace({ args, flags }) {
     const [from, to] = args;
-    if (from == null || to == null) throw new UserError('Usage: onecontext replace "<old text>" "<new text>"');
+    if (from == null || to == null) throw new UserError('Usage: tellonce replace "<old text>" "<new text>"');
     const ps = privateStatus();
     if (ps.on) throw new UserError('Private mode is on. Nothing was changed.');
     const { file, text } = requireContext();
@@ -224,7 +224,7 @@ const commands = {
 
   remove({ args, flags }) {
     const needle = args.join(' ');
-    if (!needle) throw new UserError('Usage: onecontext remove "<text in the line>"');
+    if (!needle) throw new UserError('Usage: tellonce remove "<text in the line>"');
     const { file, text } = requireContext();
     const lines = text.split('\n');
     const hits = lines.map((l, i) => [l, i]).filter(([l]) => l.includes(needle) && !/^#\s/.test(l));
@@ -276,21 +276,21 @@ const commands = {
   status() {
     const file = paths.context();
     const text = readText(file);
-    console.log(`${c.bold('Context')}   ${tildify(file)} ${text == null ? c.red('(missing: run onecontext init)') : ''}`);
+    console.log(`${c.bold('Context')}   ${tildify(file)} ${text == null ? c.red('(missing: run tellonce init)') : ''}`);
     const config = loadConfig();
     for (const t of config.targets) {
       const f = expandHome(t.path);
-      const synced = (readText(f) || '').includes('<!-- onecontext:start -->');
+      const synced = (readText(f) || '').includes('<!-- tellonce:start -->');
       console.log(`  ${t.enabled ? (synced ? c.green('✓') : c.yellow('·')) : c.dim('×')} ${(TOOLS[t.tool]?.label || t.tool).padEnd(12)} ${tildify(f)} ${c.dim(t.enabled ? (synced ? 'synced' : 'not synced yet') : 'disabled')}`);
     }
     for (const p of config.projects) console.log(`  ${c.green('✓')} ${'Cursor'.padEnd(12)} ${tildify(p)}`);
     const ps = privateStatus();
     console.log(`${c.bold('Private')}   ${ps.on ? c.yellow('on') : 'off'}`);
     if (text != null) {
-      console.log(`${c.bold('Sync')}      ${needsSync(text) ? c.yellow('changes not synced yet: run onecontext sync') : c.green('up to date')}`);
+      console.log(`${c.bold('Sync')}      ${needsSync(text) ? c.yellow('changes not synced yet: run tellonce sync') : c.green('up to date')}`);
       const { findings } = check(text, { maxLines: config.maxLines });
       const n = (l) => findings.filter((f) => f.level === l).length;
-      console.log(`${c.bold('Health')}    ${n('error')} to fix, ${n('warn')} warnings, ${n('info')} notes ${c.dim('(onecontext check)')}`);
+      console.log(`${c.bold('Health')}    ${n('error')} to fix, ${n('warn')} warnings, ${n('info')} notes ${c.dim('(tellonce check)')}`);
     }
   },
 

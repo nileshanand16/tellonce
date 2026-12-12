@@ -10,7 +10,7 @@ export const TOOLS = {
 
 // Cursor has no global rules file, so it is synced per project.
 export const PROJECT_TOOLS = {
-  cursor: { label: 'Cursor', file: '.cursor/rules/onecontext.mdc' },
+  cursor: { label: 'Cursor', file: '.cursor/rules/tellonce.mdc' },
 };
 
 export function defaultConfig() {

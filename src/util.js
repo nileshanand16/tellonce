@@ -4,12 +4,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 export function homeDir() {
-  return process.env.ONECONTEXT_USER_HOME || os.homedir();
+  return process.env.TELLONCE_USER_HOME || os.homedir();
 }
 
 /** Folder that holds context.md, config.json and state. */
 export function ocHome() {
-  return process.env.ONECONTEXT_HOME || path.join(homeDir(), '.onecontext');
+  return process.env.TELLONCE_HOME || path.join(homeDir(), '.tellonce');
 }
 
 export const paths = {
@@ -74,9 +74,9 @@ export function hash(text) {
   return crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
 }
 
-/** "Today" as a Date at local midnight. ONECONTEXT_TODAY=YYYY-MM-DD overrides it (tests). */
+/** "Today" as a Date at local midnight. TELLONCE_TODAY=YYYY-MM-DD overrides it (tests). */
 export function today() {
-  const o = process.env.ONECONTEXT_TODAY;
+  const o = process.env.TELLONCE_TODAY;
   if (o && /^\d{4}-\d{2}-\d{2}$/.test(o)) {
     const [y, m, d] = o.split('-').map(Number);
     return new Date(y, m - 1, d);

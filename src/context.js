@@ -8,12 +8,12 @@ export const SECTIONS = [
 ];
 
 export const TEMPLATE = `<!--
-  onecontext: your one context file. Plain markdown, you own it.
-  Edit it, then run \`onecontext sync\` to update every AI tool.
+  tellonce: your one context file. Plain markdown, you own it.
+  Edit it, then run \`tellonce sync\` to update every AI tool.
 
   - Wrap anything that must never reach an AI in <!-- private --> ... <!-- /private -->
   - A section whose title ends in "(private)" is never synced.
-  - Add (until 2026-12-31) to a line that should expire. \`onecontext check\` flags it after that date.
+  - Add (until 2026-12-31) to a line that should expire. \`tellonce check\` flags it after that date.
   - Add <!-- allow --> to a line to stop it being redacted (for example, an email you want shared).
 -->
 
