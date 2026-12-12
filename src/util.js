@@ -1,7 +1,7 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import crypto from "node:crypto";
 
 export class UserError extends Error {}
 
@@ -40,7 +40,7 @@ export function tildify(p) {
 	return p === h
 		? "~"
 		: p.startsWith(h + path.sep)
-			? "~" + p.slice(h.length)
+			? `~${p.slice(h.length)}`
 			: p;
 }
 
@@ -187,7 +187,7 @@ export function readJson(p, fallback) {
 }
 
 export function writeJson(p, data) {
-	writeText(p, JSON.stringify(data, null, 2) + "\n", { secure: true });
+	writeText(p, `${JSON.stringify(data, null, 2)}\n`, { secure: true });
 }
 
 export function hash(text) {

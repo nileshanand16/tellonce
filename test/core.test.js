@@ -1,24 +1,24 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-	parse,
-	serialize,
-	addBullet,
-	TEMPLATE,
-	resolveSection,
-	contentLines,
-} from "../src/context.js";
-import { scanLine, redactLine, mask } from "../src/secrets.js";
-import { render, renderShort } from "../src/render.js";
+import { test } from "node:test";
 import { check, parseDates } from "../src/check.js";
 import {
-	upsertBlock,
-	removeBlock,
-	assertMarkers,
-	START,
-	END,
-} from "../src/sync.js";
+	addBullet,
+	contentLines,
+	parse,
+	resolveSection,
+	serialize,
+	TEMPLATE,
+} from "../src/context.js";
 import { mergeImport } from "../src/importer.js";
+import { render, renderShort } from "../src/render.js";
+import { mask, redactLine, scanLine } from "../src/secrets.js";
+import {
+	assertMarkers,
+	END,
+	removeBlock,
+	START,
+	upsertBlock,
+} from "../src/sync.js";
 
 const NOW = new Date(2026, 11, 13);
 
@@ -160,7 +160,7 @@ test("short export fits the limit and only has about + rules", () => {
 		/^About me:\n- A\nMy rules:\n- B$/,
 	);
 	assert.ok(
-		renderShort("# About me\n" + "- long line here\n".repeat(200), { max: 300 })
+		renderShort(`# About me\n${"- long line here\n".repeat(200)}`, { max: 300 })
 			.length <= 300,
 	);
 });
@@ -464,7 +464,7 @@ test("security MEDIUM-9: big files stay fast and never overflow the stack", () =
 	const { findings } = check(many, { now: NOW });
 	assert.ok(Date.now() - t < 3000, `check took ${Date.now() - t}ms`);
 	assert.ok(findings.some((f) => /were not checked/.test(f.message)));
-	const huge = "# About me\n" + "- x\n".repeat(200000);
+	const huge = `# About me\n${"- x\n".repeat(200000)}`;
 	t = Date.now();
 	assert.doesNotThrow(() => render(huge));
 	assert.ok(Date.now() - t < 5000);

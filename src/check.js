@@ -1,8 +1,8 @@
 // Health check: too long, stale, conflicts, duplicates, secrets, unsorted imports.
-import { contentLines, parse, normFact } from "./context.js";
-import { scanLine, mask } from "./secrets.js";
+import { contentLines, normFact, parse } from "./context.js";
 import { render } from "./render.js";
-import { today, isoDate, estimateTokens } from "./util.js";
+import { mask, scanLine } from "./secrets.js";
+import { estimateTokens, isoDate, today } from "./util.js";
 
 const MONTHS = [
 	"jan",
@@ -298,5 +298,5 @@ function short(t, n = 90) {
 		(acc, h) => acc.split(h.value).join(mask(h.value)),
 		clean,
 	);
-	return masked.length > n ? masked.slice(0, n - 1) + "…" : masked;
+	return masked.length > n ? `${masked.slice(0, n - 1)}…` : masked;
 }

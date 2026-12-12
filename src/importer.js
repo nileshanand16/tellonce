@@ -1,15 +1,15 @@
 // Bring existing context (CLAUDE.md, AGENTS.md, ChatGPT custom instructions) into the context file.
 import path from "node:path";
+import { TOOLS } from "./config.js";
 import {
-	parse,
-	sectionDef,
+	contentLines,
 	ensureSection,
 	normFact,
-	contentLines,
+	parse,
+	sectionDef,
 } from "./context.js";
 import { removeBlock } from "./sync.js";
 import { exists } from "./util.js";
-import { TOOLS } from "./config.js";
 
 export function discover() {
 	return Object.values(TOOLS)
@@ -136,7 +136,7 @@ export function mergeImport(doc, incoming, label) {
 
 export function labelFor(file) {
 	if (file === "-") return "pasted text";
-	return path.basename(path.dirname(file)) + "/" + path.basename(file);
+	return `${path.basename(path.dirname(file))}/${path.basename(file)}`;
 }
 
 export { parse };

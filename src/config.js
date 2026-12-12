@@ -1,14 +1,14 @@
 import path from "node:path";
 import {
 	canonicalPath,
+	exists,
+	expandHome,
+	homeDir,
 	paths,
 	readJson,
-	writeJson,
-	exists,
-	homeDir,
-	expandHome,
-	UserError,
 	readText,
+	UserError,
+	writeJson,
 } from "./util.js";
 
 // Global (user-level) files each tool reads in every session.

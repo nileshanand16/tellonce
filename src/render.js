@@ -157,7 +157,7 @@ export function render(source, { redact = true, sections = null } = {}) {
 		for (const l of collapsed) parts.push(l);
 		parts.push("");
 	}
-	const text = parts.join("\n").trim() + "\n";
+	const text = `${parts.join("\n").trim()}\n`;
 	return {
 		text,
 		redactions,
@@ -178,8 +178,8 @@ export function renderShort(source, { max = 1500 } = {}) {
 	}
 	let result = "";
 	for (const l of out) {
-		if ((result + l + "\n").length > max) break;
-		result += l + "\n";
+		if (`${result + l}\n`.length > max) break;
+		result += `${l}\n`;
 	}
 	return result.trim();
 }
