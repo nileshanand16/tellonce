@@ -193,40 +193,43 @@ export function withLock(fn) {
   fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 });
   const me = `${process.pid}:${crypto.randomBytes(4).toString('hex')}`;
   const deadline = Date.now() + 15000;
+  // Windows: a lock that is being deleted cannot be opened for a moment (EPERM/EBUSY).
+  // Every retry therefore pauses and counts against the deadline; never spin.
+  const BUSY = new Set(['EEXIST', 'EPERM', 'EBUSY', 'EACCES']);
   for (;;) {
     try {
       fs.writeFileSync(lock, me, { flag: 'wx', mode: 0o600 });
       break;
     } catch (e) {
-      if (e.code !== 'EEXIST') throw e;
+      if (!BUSY.has(e.code)) throw e;
     }
-    let holder = '';
+    let holder = null;
     let age = 0;
     try {
       holder = fs.readFileSync(lock, 'utf8');
       age = Date.now() - fs.statSync(lock).mtimeMs;
     } catch {
-      continue; // released in between
+      holder = null; // being released or busy: just wait and retry
     }
-    const pid = parseInt(holder.split(':')[0], 10);
-    if ((holder && !alive(pid)) || age > 600000) {
-      // move the stale lock aside; only one waiter wins the rename
-      const aside = `${lock}.stale-${me}`;
-      try {
-        fs.renameSync(lock, aside);
-        const moved = fs.readFileSync(aside, 'utf8');
-        if (moved !== holder) {
-          // we grabbed a fresh lock someone just took: put it back
-          try {
-            fs.linkSync(aside, lock);
-          } catch {}
-        }
-        fs.unlinkSync(aside);
-      } catch {}
-      continue;
+    if (holder !== null) {
+      const pid = parseInt(holder.split(':')[0], 10);
+      if ((holder && !alive(pid)) || age > 600000) {
+        // move the stale lock aside; only one waiter wins the rename
+        const aside = `${lock}.stale-${me.replace(':', '-')}`;
+        try {
+          fs.renameSync(lock, aside);
+          if (fs.readFileSync(aside, 'utf8') !== holder) {
+            // we grabbed a fresh lock someone just took: put it back
+            try {
+              fs.linkSync(aside, lock);
+            } catch {}
+          }
+          fs.unlinkSync(aside);
+        } catch {}
+      }
     }
     if (Date.now() > deadline) throw new UserError(`Another tellonce command is running (lock: ${tildify(lock)}). Try again in a moment.`);
-    sleep(50);
+    sleep(20 + Math.floor(Math.random() * 40));
   }
   try {
     return fn();
