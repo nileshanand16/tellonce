@@ -68,10 +68,23 @@ export function realTarget(p) {
 		// dangling or missing: follow one level of link if it is a link
 		try {
 			const l = fs.readlinkSync(p);
-			return path.resolve(path.dirname(p), l);
+			return realParent(path.resolve(path.dirname(p), l));
 		} catch {
-			return p;
+			return realParent(p);
 		}
+	}
+}
+
+/**
+ * A file that does not exist yet: resolve the folder it will be created in, so the
+ * same file gets the same key before and after it exists (e.g. ~/.codex as a symlink
+ * to a dotfiles repo). Otherwise unsync would not recognise a file Tell Once created.
+ */
+function realParent(p) {
+	try {
+		return path.join(fs.realpathSync(path.dirname(p)), path.basename(p));
+	} catch {
+		return p;
 	}
 }
 

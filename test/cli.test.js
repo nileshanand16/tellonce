@@ -576,3 +576,37 @@ test("security MEDIUM-9: files over 1 MB are refused; indented private headings 
 	assert.equal(s.run("remove", "Health").status, 1);
 	assert.match(s.ctx(), /## Health \(private\)/);
 });
+
+test("unsync deletes files it created even when the home folder is reached through a symlink", {
+	skip: !posix,
+}, () => {
+	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tl-")));
+	const realHome = path.join(root, "real-home");
+	fs.mkdirSync(path.join(realHome, ".claude"), { recursive: true });
+	fs.mkdirSync(path.join(realHome, ".codex"), { recursive: true });
+	const linkHome = path.join(root, "home-link");
+	fs.symlinkSync(realHome, linkHome);
+	/** @type {NodeJS.ProcessEnv} */
+	const env = {
+		...process.env,
+		TELLONCE_HOME: path.join(root, "tl"),
+		TELLONCE_USER_HOME: linkHome,
+		NO_COLOR: "1",
+	};
+	delete env.CLAUDE_CONFIG_DIR;
+	delete env.CODEX_HOME;
+	const run = (...args) =>
+		spawnSync(process.execPath, [BIN, ...args], { env, encoding: "utf8" });
+	assert.equal(run("init", "--no-discover").status, 0);
+	assert.equal(run("add", "rules", "No dashes in my writing").status, 0);
+	assert.ok(fs.existsSync(path.join(realHome, ".codex", "AGENTS.md")));
+	assert.equal(run("unsync").status, 0);
+	assert.ok(
+		!fs.existsSync(path.join(realHome, ".codex", "AGENTS.md")),
+		"Codex file created by Tell Once is removed",
+	);
+	assert.ok(
+		!fs.existsSync(path.join(realHome, ".claude", "CLAUDE.md")),
+		"Claude file created by Tell Once is removed",
+	);
+});
