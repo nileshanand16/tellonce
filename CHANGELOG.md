@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Choose where Claude Code uses your context: every project (default), only chosen projects (`tellonce projects chosen` + `tellonce projects on`), or every project except some (`tellonce projects off`). Delivered per session by the Claude Code plugin; a subfolder rule beats its parent
+- Turn the context off for one session (`/tellonce:context off`, `tellonce session off`, or `TELLONCE=off claude`)
+- New slash commands `/tellonce:project` and `/tellonce:context`; `tellonce status` shows whether the context is on in the current folder
+
+## Unreleased
+
 - License changed from MIT to FSL-1.1-MIT (Functional Source License). Each release becomes MIT two years after it comes out.
 
 ## 0.1.0

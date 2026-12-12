@@ -610,3 +610,117 @@ test("unsync deletes files it created even when the home folder is reached throu
 		"Claude file created by Tell Once is removed",
 	);
 });
+
+// ---- choose where Claude Code uses the context ----
+
+function projectSandbox() {
+	const s = sandbox();
+	delete s.env.TELLONCE;
+	const a = path.join(s.root, "projA");
+	const b = path.join(s.root, "projB");
+	fs.mkdirSync(path.join(a, "sub"), { recursive: true });
+	fs.mkdirSync(b, { recursive: true });
+	const hook = (cwd, session = "S1", extraEnv = {}) =>
+		spawnSync(process.execPath, [HOOK], {
+			env: { ...s.env, ...extraEnv },
+			input: JSON.stringify({ session_id: session, cwd }),
+			encoding: "utf8",
+		}).stdout;
+	s.run("init", "--no-discover");
+	assert.equal(s.run("add", "rules", "No dashes in my writing").status, 0);
+	return { ...s, a, b, hook, claudeFile: s.p(".claude", "CLAUDE.md") };
+}
+
+test("projects chosen: context leaves the global Claude file and reaches only chosen projects", () => {
+	const s = projectSandbox();
+	assert.match(fs.readFileSync(s.claudeFile, "utf8"), /No dashes/);
+	assert.doesNotMatch(
+		s.hook(s.a),
+		/No dashes/,
+		"file mode: hook does not repeat it",
+	);
+	assert.equal(s.run("projects", "chosen").status, 0);
+	assert.ok(
+		!fs.existsSync(s.claudeFile) ||
+			!/No dashes/.test(fs.readFileSync(s.claudeFile, "utf8")),
+		"removed from ~/.claude/CLAUDE.md",
+	);
+	assert.match(s.read(".codex", "AGENTS.md"), /No dashes/, "Codex untouched");
+	assert.doesNotMatch(s.hook(s.a), /No dashes/, "nothing chosen yet");
+	assert.equal(s.run("projects", "on", s.a).status, 0);
+	assert.match(s.hook(s.a), /No dashes/);
+	assert.match(
+		s.hook(path.join(s.a, "sub")),
+		/No dashes/,
+		"subfolders included",
+	);
+	const other = s.hook(s.b);
+	assert.doesNotMatch(other, /No dashes/);
+	assert.match(other, /off for this project/);
+	assert.match(s.run("projects").stdout, /only chosen projects/);
+	assert.equal(s.run("projects", "all").status, 0);
+	assert.match(
+		fs.readFileSync(s.claudeFile, "utf8"),
+		/No dashes/,
+		"back in the global file",
+	);
+});
+
+test("projects off: everywhere except one project; a subfolder rule beats its parent", () => {
+	const s = projectSandbox();
+	assert.equal(s.run("projects", "off", s.a).status, 0);
+	assert.ok(
+		!fs.existsSync(s.claudeFile) ||
+			!/No dashes/.test(fs.readFileSync(s.claudeFile, "utf8")),
+	);
+	assert.match(s.hook(s.b), /No dashes/);
+	assert.doesNotMatch(s.hook(s.a), /No dashes/);
+	assert.equal(s.run("projects", "on", path.join(s.a, "sub")).status, 0);
+	assert.match(s.hook(path.join(s.a, "sub")), /No dashes/);
+	assert.doesNotMatch(s.hook(s.a), /No dashes/);
+	assert.equal(s.run("projects", "reset").status, 0);
+	assert.match(fs.readFileSync(s.claudeFile, "utf8"), /No dashes/);
+});
+
+test("session off: one session without context; TELLONCE=off; other sessions unaffected", () => {
+	const s = projectSandbox();
+	s.run("projects", "chosen");
+	s.run("projects", "on", s.a);
+	assert.equal(s.run("session", "off", "--session", "S1").status, 0);
+	const off = s.hook(s.a, "S1");
+	assert.doesNotMatch(off, /No dashes/);
+	assert.match(off, /OFF for this session/);
+	assert.match(s.hook(s.a, "S2"), /No dashes/);
+	assert.doesNotMatch(s.hook(s.a, "S2", { TELLONCE: "off" }), /No dashes/);
+	assert.match(
+		s.run("session", "status", "--session", "S1").stdout,
+		/off for session S1/,
+	);
+	s.run("session", "on", "--session", "S1");
+	assert.match(s.hook(s.a, "S1"), /No dashes/);
+	assert.equal(s.run("session", "off").status, 1, "needs a session id");
+});
+
+test("hook stays under Claude Code's 10,000 character limit and points to the full context", () => {
+	const s = projectSandbox();
+	s.run("projects", "chosen");
+	s.run("projects", "on", s.a);
+	const facts = Array.from(
+		{ length: 300 },
+		(_, i) =>
+			`- Project fact ${i}: we ship the reporting service with nightly batch jobs`,
+	).join("\n");
+	fs.appendFileSync(
+		path.join(s.root, "tl", "context.md"),
+		`\n# Projects\n\n${facts}\n- LAST-FACT-XYZ\n`,
+	);
+	const out = s.hook(s.a);
+	assert.ok(out.length < 10000, `hook output ${out.length} chars`);
+	assert.match(out, /Project fact 0:/);
+	assert.match(out, /claude-context\.md/);
+	const full = fs.readFileSync(
+		path.join(s.root, "tl", "claude-context.md"),
+		"utf8",
+	);
+	assert.match(full, /LAST-FACT-XYZ/);
+});

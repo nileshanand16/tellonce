@@ -20,9 +20,14 @@ import {
 	addProject,
 	TOOLS,
 	targetPath,
+	claudeViaPlugin,
+	contextOnFor,
+	ruleFor,
+	pluginInstalled,
 } from "./config.js";
 import { discover, mergeImport, labelFor } from "./importer.js";
 import { privateStatus, setPrivate } from "./privacy.js";
+import { sessionOff, setSessionOff } from "./sessions.js";
 import { listOps, restoreOp } from "./restore.js";
 import { scanLine, mask } from "./secrets.js";
 import {
@@ -79,6 +84,13 @@ ${c.bold("Check and see")}
   tellonce status [--json]                             Where things are, what is synced, what needs attention
   tellonce show [--synced]                             Print the file, or exactly what your AI tools see
   tellonce export --short [--max 1500] [--copy]        Short version for ChatGPT / Claude.ai custom instructions
+
+${c.bold("Choose where Claude Code uses it")}
+  tellonce projects                                    Show where your context is on or off
+  tellonce projects all | chosen                       Every project (default), or only the ones you switch on
+  tellonce projects on | off [dir]                     Switch this folder (or dir) on or off
+  tellonce session on | off | status --session <id>    One Claude Code session (the plugin passes the id)
+                                                       Or start a session without it: TELLONCE=off claude
 
 ${c.bold("Privacy and undo")}
   tellonce private on|off|status [--session <id>] [--all] [--hours 12]
@@ -720,6 +732,11 @@ const commands = {
 						exists: text != null,
 						targets,
 						projects: config.projects,
+						claude: {
+							...config.claude,
+							viaPlugin: claudeViaPlugin(config),
+							onHere: contextOnFor(config, process.cwd()),
+						},
 						private: ps,
 						needsSync: text != null && needsSync(text),
 						health: health && {
@@ -746,6 +763,10 @@ const commands = {
 			console.log(
 				`  ${exists(p) ? c.green("✓") : c.yellow("!")} ${"Cursor".padEnd(12)} ${tildify(p)}${exists(p) ? "" : c.dim(" (folder missing)")}`,
 			);
+		if (claudeViaPlugin(config))
+			console.log(
+				`${c.bold("Claude")}    per project through the plugin, ${contextOnFor(config, process.cwd()) ? c.green("on") : c.yellow("off")} in this folder ${c.dim("(tellonce projects)")}`,
+			);
 		console.log(
 			`${c.bold("Private")}   ${ps.on ? c.yellow(`on (${ps.scope === "all" ? "everywhere" : "this session"})`) : "off"}`,
 		);
@@ -761,6 +782,99 @@ const commands = {
 				`${c.bold("Health")}    ${n("error")} to fix, ${n("warn")} warnings, ${n("info")} notes ${c.dim("(tellonce check)")}`,
 			);
 		}
+	},
+
+	projects({ args }) {
+		const config = loadConfig();
+		const s = config.claude;
+		const [action, dirArg] = args;
+		const wasPlugin = claudeViaPlugin(config);
+		const here = () => {
+			const d = path.resolve(expandHome(dirArg || process.cwd()));
+			if (!exists(d) || !fs.statSync(d).isDirectory())
+				throw new UserError(`${dirArg || d} is not a folder.`);
+			return d;
+		};
+		if (action === "all" || action === "chosen") {
+			s.mode = action;
+		} else if (action === "on" || action === "off") {
+			const d = here();
+			// drop any rule for exactly this folder, then add one only if it changes the answer
+			s.on = s.on.filter((p) => !samePath(p, d));
+			s.off = s.off.filter((p) => !samePath(p, d));
+			if (contextOnFor(config, d) !== (action === "on")) s[action].push(d);
+		} else if (action === "reset") {
+			config.claude = { mode: "all", on: [], off: [] };
+		} else if (action) {
+			throw new UserError(
+				"Usage: tellonce projects [all | chosen | on [dir] | off [dir] | reset]",
+			);
+		}
+		if (action) {
+			saveConfig(config);
+			const ctx = readText(paths.context());
+			// moving between the global file and per project: apply it now
+			if (ctx != null && wasPlugin !== claudeViaPlugin(config))
+				doSync(ctx, config, {}, newOpId("projects"));
+		}
+		const cl = config.claude;
+		const viaPlugin = claudeViaPlugin(config);
+		const cwd = process.cwd();
+		console.log(
+			`${c.bold("Claude Code")}  ${cl.mode === "all" ? "every project" : "only chosen projects"}${cl.off.length ? `, except ${cl.off.length} switched off` : ""}`,
+		);
+		for (const p of cl.on) console.log(`  ${c.green("on ")} ${tildify(p)}`);
+		for (const p of cl.off) console.log(`  ${c.dim("off")} ${tildify(p)}`);
+		const { rule, folder } = ruleFor(config, cwd);
+		console.log(
+			`  This folder: ${contextOnFor(config, cwd) ? c.green("on") : c.yellow("off")}${rule ? c.dim(` (rule for ${tildify(folder)})`) : ""}`,
+		);
+		if (viaPlugin) {
+			console.log(
+				c.dim(
+					"  Claude Code gets your context from the Tell Once plugin at the start of each session, only where it is on.",
+				),
+			);
+			if (pluginInstalled() === false)
+				console.log(
+					c.yellow(
+						"! The Tell Once plugin does not look installed in Claude Code, so Claude sees no context at all now. Install it: /plugin install tellonce@tellonce",
+					),
+				);
+		} else
+			console.log(
+				c.dim(
+					`  Claude Code reads it from ${tildify(targetPath({ tool: "claude" }))}.`,
+				),
+			);
+		console.log(
+			c.dim(
+				"  Codex and Gemini have no per-project switch: turn them on or off with `tellonce targets`.",
+			),
+		);
+	},
+
+	session({ args, flags }) {
+		const action = args[0] || "status";
+		const id =
+			typeof flags.session === "string" && /^[\w-]{1,100}$/.test(flags.session)
+				? flags.session
+				: null;
+		if (!["on", "off", "status"].includes(action))
+			throw new UserError(
+				"Usage: tellonce session on|off|status --session <id>",
+			);
+		if (!id)
+			throw new UserError(
+				"Pass --session <id> (the Claude Code plugin does this for you with /tellonce:context). To start a session without your context: TELLONCE=off claude",
+			);
+		if (action !== "status") setSessionOff(id, action === "off");
+		const off = sessionOff(id);
+		console.log(
+			off
+				? `Context is off for session ${id}. It will not be loaded again in this session (also after /clear or /compact).`
+				: `Context is on for session ${id}.`,
+		);
 	},
 
 	targets({ args }) {
@@ -834,6 +948,8 @@ const MUTATING = new Set([
 	"remove",
 	"targets",
 	"private",
+	"projects",
+	"session",
 ]);
 
 export function main(argv) {

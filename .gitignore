@@ -7,6 +7,7 @@ node_modules/
 # never commit real context files
 context.md
 !examples/context.md
+!commands/context.md
 *_CONTEXT.md
 CLAUDE.md
 # except the repo's own contributor instructions at the root
