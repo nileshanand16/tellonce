@@ -97,11 +97,12 @@ function projects({ args }) {
 	const [action, dirArg] = args;
 	const wasPlugin = claudeViaPlugin(config);
 	if (applyProjectsAction(config, action, dirArg)) {
-		saveConfig(config);
 		const ctx = readText(paths.context());
-		// moving between the global file and per project: apply it now
+		// moving between the global file and per project: apply it first, and save the
+		// new mode only when that worked
 		if (ctx != null && wasPlugin !== claudeViaPlugin(config))
 			doSync(ctx, config, {}, newOpId("projects"));
+		saveConfig(config);
 	}
 	printProjects(config);
 }

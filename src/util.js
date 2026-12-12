@@ -129,13 +129,25 @@ export function writeText(p, text, { secure = false } = {}) {
 	}
 }
 
-/** True when two paths point at the same file (case-insensitive on Windows and macOS default volumes is not assumed). */
+/**
+ * One spelling per folder or file, so paths can be compared. Existing paths get the
+ * case the disk stores (macOS and Windows disks usually ignore case, so ~/work and
+ * ~/Work are the same folder); missing paths fall back to realTarget.
+ */
+export function canonicalPath(p) {
+	const abs = path.resolve(p);
+	let real;
+	try {
+		real = fs.realpathSync.native(abs);
+	} catch {
+		real = realTarget(abs);
+	}
+	return process.platform === "win32" ? real.toLowerCase() : real;
+}
+
+/** True when two paths point at the same file. */
 export function samePath(a, b) {
-	const ra = realTarget(path.resolve(a));
-	const rb = realTarget(path.resolve(b));
-	return process.platform === "win32"
-		? ra.toLowerCase() === rb.toLowerCase()
-		: ra === rb;
+	return canonicalPath(a) === canonicalPath(b);
 }
 
 /** Read all of stdin synchronously; retries when a pipe is not ready yet (EAGAIN). */

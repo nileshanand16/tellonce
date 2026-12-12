@@ -9,7 +9,11 @@ function load() {
 	const p = readJson(paths.privateFlag(), {});
 	const now = Date.now();
 	const live = (u) => u && new Date(u).getTime() > now;
-	const clean = { all: live(p.all) ? p.all : null, sessions: {} };
+	// null prototype: a session id like "constructor" must not find Object methods
+	const clean = {
+		all: live(p.all) ? p.all : null,
+		sessions: Object.create(null),
+	};
 	for (const [id, until] of Object.entries(p.sessions || {}))
 		if (live(until)) clean.sessions[id] = until;
 	return clean;
@@ -29,7 +33,7 @@ function store(p) {
 export function privateStatus(session = process.env.TELLONCE_SESSION) {
 	const p = load();
 	if (p.all) return { on: true, scope: "all", until: p.all };
-	if (session && p.sessions[session])
+	if (session && Object.hasOwn(p.sessions, session))
 		return { on: true, scope: "session", until: p.sessions[session] };
 	return { on: false };
 }
@@ -52,7 +56,7 @@ export function setPrivate(
 	}
 	if (all || !session) {
 		p.all = null;
-		if (all) p.sessions = {};
+		if (all) p.sessions = Object.create(null);
 	} else delete p.sessions[session];
 	store(p);
 	return privateStatus(session);
