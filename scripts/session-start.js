@@ -24,6 +24,7 @@ function contextBlock(text, used, { render, paths, writeText, tildify }) {
 	];
 }
 
+let result = "";
 try {
 	const { readStdin } = await import("../src/util.js");
 	let input = {};
@@ -126,8 +127,10 @@ try {
 			}
 		}
 	}
-	process.stdout.write(out.join("\n") + "\n");
+	result = out.join("\n") + "\n";
 } catch {
 	// stay silent: a broken hook must never break the session
 }
-process.exit(0);
+// Exit only after the output is flushed: writes to a pipe can finish later, and an
+// immediate process.exit() cut long output short (seen on macOS with Node 18 and 20).
+process.stdout.write(result, () => process.exit(0));
