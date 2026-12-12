@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parse, serialize, addBullet, TEMPLATE } from '../src/context.js';
-import { scanLine, redactLine } from '../src/secrets.js';
+import { parse, serialize, addBullet, TEMPLATE, resolveSection, contentLines } from '../src/context.js';
+import { scanLine, redactLine, mask } from '../src/secrets.js';
 import { render, renderShort } from '../src/render.js';
 import { check, parseDates } from '../src/check.js';
-import { upsertBlock, removeBlock, START, END } from '../src/sync.js';
+import { upsertBlock, removeBlock, assertMarkers, START, END } from '../src/sync.js';
 import { mergeImport } from '../src/importer.js';
 
 const NOW = new Date(2026, 11, 13);
@@ -12,54 +12,129 @@ const NOW = new Date(2026, 11, 13);
 test('parse and serialize round-trip', () => {
   const t = '# About me\n\n- Designer\n\n# My rules\n\n- No dashes\n';
   assert.equal(serialize(parse(t)), t);
+  assert.equal(serialize(parse(TEMPLATE)), TEMPLATE);
 });
 
-test('headings inside code fences are not sections', () => {
-  const doc = parse('# Projects\n```\n# not a heading\n```\n');
-  assert.equal(doc.sections.length, 1);
+test('headings inside code fences and comments are not sections', () => {
+  assert.equal(parse('# Projects\n```\n# not a heading\n```\n').sections.length, 1);
+  assert.equal(parse('<!--\n# hidden\n-->\n# Real\n').sections.length, 1);
 });
 
-test('addBullet goes to the right section', () => {
+test('addBullet goes to the right section and keeps order', () => {
   const doc = parse(TEMPLATE);
   addBullet(doc, 'rules', 'No dashes in my writing');
-  const out = serialize(doc);
-  assert.match(out, /# My rules\n\n- No dashes in my writing\n/);
+  addBullet(doc, 'rules', 'British spelling');
+  assert.match(serialize(doc), /# My rules\n\n- No dashes in my writing\n- British spelling\n/);
+  const d2 = parse('# About me\n- A\n');
+  addBullet(d2, 'decisions', 'X');
+  addBullet(d2, 'rules', 'Y');
+  assert.deepEqual(d2.sections.map((s) => s.title), ['About me', 'My rules', 'Decisions']);
 });
 
-test('secrets: passwords, keys, phones, emails', () => {
-  assert.equal(scanLine('Portfolio password: hunter22')[0].kind, 'secret');
-  assert.equal(scanLine('key sk-ant-abcdefghijklmnopqrstuvwxyz123')[0].kind, 'secret');
-  assert.equal(scanLine('Call +91 98765 43210')[0].name, 'phone');
-  assert.equal(scanLine('Mobile 9876543210')[0].name, 'phone');
-  assert.equal(scanLine('me@example.com')[0].name, 'email');
-  assert.equal(scanLine('Worked there 2019-2023').length, 0);
-  assert.equal(scanLine('20 minutes to under 2 per person, 25-person team').length, 0);
-  assert.equal(scanLine('me@example.com <!-- allow -->').length, 0);
+test('resolveSection accepts keys, aliases, existing titles; rejects typos', () => {
+  const doc = parse('# About me\n# Reading list\n# Notes (private)\n');
+  assert.equal(resolveSection(doc, 'rules'), 'rules');
+  assert.equal(resolveSection(doc, 'My Rules'), 'rules');
+  assert.equal(resolveSection(doc, 'style'), 'rules');
+  assert.equal(resolveSection(doc, 'reading list'), 'Reading list');
+  assert.equal(resolveSection(doc, 'rulez'), null);
+  assert.equal(resolveSection(doc, 'Notes'), null, 'never add into a private section by accident');
+});
+
+test('preamble lines are marked and treated as private', () => {
+  const ls = contentLines(TEMPLATE);
+  assert.ok(ls.length > 0 && ls.every((l) => l.preamble && l.private));
+});
+
+const SECRET = [
+  'Portfolio password: Nil@2024',
+  'my pw is hunter22',
+  'password Hunter22!',
+  'pin: 4821',
+  'token: abcDEF123456',
+  'key=Ab3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zz',
+  'sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123',
+  'sk-proj-abcdefghijklmnopqrstuvwx',
+  'sk_live_abcdefghijklmnop1234',
+  'ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+  'AKIAABCDEFGHIJKLMNOP',
+  'postgres://admin:s3cret@db.example.com/app',
+  'Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456',
+  'Card 4111 1111 1111 1111',
+  '-----BEGIN OPENSSH PRIVATE KEY-----',
+];
+const PERSONAL = ['Call +91 98765 43210', 'Mobile 9876543210', 'me@example.com', 'PAN ABCPE1234F', '(415) 555-2671'];
+const CLEAN = [
+  'Use a password manager',
+  'password manager is 1Password',
+  'API key: in 1Password',
+  'Key: always ask first',
+  'The key is consistency',
+  'pin is the main colour',
+  'PIN code 560001',
+  'token count is high',
+  'Order 1234 5678 9012 3456',
+  'Worked there 2019-2023, 4.7 years',
+  '20 minutes to under 2 per person, 25-person team',
+  'commit 3f2a9c1e4b5d6a7f8e9d0c1b2a3f4e5d6c7b8a9f',
+  'https://example.com/aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3',
+  'react-server-components-best-practices-guide-v2',
+  'Released on 2026-12-01',
+  'me@example.com <!-- allow -->',
+];
+
+test('secrets: catches labelled secrets and known key formats', () => {
+  for (const s of SECRET) assert.equal(scanLine(s)[0]?.kind, 'secret', s);
+});
+test('secrets: catches personal data', () => {
+  for (const s of PERSONAL) assert.equal(scanLine(s)[0]?.kind, 'personal', s);
+});
+test('secrets: no false alarms on ordinary text', () => {
+  for (const s of CLEAN) assert.deepEqual(scanLine(s), [], s);
+});
+test('redaction and masking never leak the value', () => {
   assert.equal(redactLine('password: hunter22').text, 'password: [redacted]');
+  assert.equal(redactLine('a me@x.io b me@x.io').text, 'a [redacted] b [redacted]');
+  assert.equal(mask('hunter22'), 'hu******');
+  assert.equal(mask('abc'), '****');
 });
 
-test('render drops private blocks, private sections and comments', () => {
-  const src = '# About me\n- Public\n<!-- private -->\n- Secret plan\n<!-- /private -->\n<!-- note -->\n# Job hunt (private)\n- Applying to X\n';
+test('render drops private blocks, private sections, comments and stray markers', () => {
+  const src = `intro text\n# About me\n- Public\n<!-- private -->\n- Secret plan\n<!-- /private -->\n<!-- note -->\n- multi <!-- a\nb --> end\n${START}\n# Job hunt (private)\n- Applying to X\n# Empty\n\n`;
   const { text } = render(src);
   assert.match(text, /Public/);
-  assert.doesNotMatch(text, /Secret plan|Applying|note/);
+  assert.match(text, /- multi\s*\n?\s*end/);
+  assert.doesNotMatch(text, /Secret plan|Applying|note|intro|tellonce:start|# Empty/);
+});
+
+test('render redacts and handles CRLF files', () => {
+  const { text, redactions } = render('# About me\r\n- password: hunter22\r\n- ok\r\n');
+  assert.equal(redactions, 1);
+  assert.doesNotMatch(text, /hunter22|\r/);
 });
 
 test('short export fits the limit and only has about + rules', () => {
   const src = '# About me\n- A\n# My rules\n- B\n# Projects\n- C\n';
-  const out = renderShort(src, { max: 100 });
-  assert.match(out, /About me:\n- A\nMy rules:\n- B/);
-  assert.doesNotMatch(out, /C/);
+  assert.match(renderShort(src, { max: 100 }), /^About me:\n- A\nMy rules:\n- B$/);
+  assert.ok(renderShort('# About me\n' + '- long line here\n'.repeat(200), { max: 300 }).length <= 300);
 });
 
-test('dates: yearless past date this year, far-past yearless means next year', () => {
-  assert.equal(parseDates('on 27 Nov', NOW)[0].date.getFullYear(), 2026);
-  assert.equal(parseDates('on 27 Jan', NOW)[0].date.getFullYear(), 2027);
-  assert.equal(parseDates('Mar 2023', NOW).length, 0);
+test('dates: formats, yearless, numeric order, invalid', () => {
+  const y = (s, o) => parseDates(s, NOW, o).map((d) => d.date.toDateString());
+  assert.deepEqual(y('on 27 Nov'), [new Date(2026, 10, 27).toDateString()]);
+  assert.deepEqual(y('on 27 Jan'), [new Date(2027, 0, 27).toDateString()]);
+  assert.deepEqual(y('Nov 27th, 2025'), [new Date(2025, 10, 27).toDateString()]);
+  assert.deepEqual(y('2026-11-27'), [new Date(2026, 10, 27).toDateString()]);
+  assert.deepEqual(y('03/04/2026'), [new Date(2026, 3, 3).toDateString()]);
+  assert.deepEqual(y('03/04/2026', 'mdy'), [new Date(2026, 2, 4).toDateString()]);
+  assert.deepEqual(y('27/11/2026', 'mdy'), [new Date(2026, 10, 27).toDateString()], 'unambiguous wins');
+  assert.deepEqual(y('31 Feb 2026'), []);
+  assert.deepEqual(y('Mar 2023'), []);
 });
 
-test('check: stale, conflict, numbers, secrets, length', () => {
+test('check: stale, expiry, conflicts, numbers, duplicates, secrets, length, markers', () => {
   const src = [
+    'Template text with (until 2020-01-01) is ignored',
     '# About me',
     '- Okta interview on 27 Nov',
     '- Worked at Acme from 12 Jan 2020',
@@ -67,21 +142,36 @@ test('check: stale, conflict, numbers, secrets, length', () => {
     '- 5 years of design experience',
     '- Portfolio password: hunter22',
     '- Hackathon (until 2026-12-01)',
+    '- Conference (until 2027-03-01)',
     '# My rules',
     '- No dashes in my writing',
     '- Use dashes in my writing',
     '- No emojis',
+    '- British spelling',
+    '- british spelling.',
+    '<!-- tellonce:start -->',
   ].join('\n');
-  const { findings } = check(src, { now: NOW, maxLines: 5 });
-  const types = findings.map((f) => f.type);
-  assert.equal(findings.filter((f) => f.type === 'stale').length, 2); // interview + expired; not the job start date
-  assert.equal(findings.filter((f) => f.type === 'conflict').length, 2);
-  assert.ok(types.includes('secret'));
-  assert.ok(types.includes('length'));
-  assert.ok(!findings.some((f) => f.message.includes('hunter22')), 'secret value must be masked');
+  const { findings, tokens } = check(src, { now: NOW, maxLines: 5 });
+  const n = (t) => findings.filter((f) => f.type === t).length;
+  assert.equal(n('stale'), 2, 'interview + expired; not the job start date, not the future one, not the template');
+  assert.equal(n('conflict'), 2);
+  assert.equal(n('duplicate'), 1);
+  assert.equal(n('secret'), 1);
+  assert.equal(n('length'), 1);
+  assert.equal(n('markers'), 1);
+  assert.ok(tokens > 0);
+  assert.ok(!JSON.stringify(findings).includes('hunter22'), 'secret value must be masked');
+  assert.equal(findings[0].level, 'error', 'errors sort first');
 });
 
-test('sync block: insert, replace, keep user text, remove', () => {
+test('check: clean file is healthy, secrets in private parts are only warnings', () => {
+  assert.deepEqual(check('# About me\n- Designer\n', { now: NOW }).findings, []);
+  const f = check('# Vault (private)\n- password: hunter22\n', { now: NOW }).findings;
+  assert.equal(f.length, 1);
+  assert.equal(f[0].level, 'warn');
+});
+
+test('sync block: insert, replace, keep user text, CRLF, remove', () => {
   const first = upsertBlock('# My own notes\n', 'A');
   assert.ok(first.startsWith(START));
   assert.match(first, /# My own notes/);
@@ -91,9 +181,18 @@ test('sync block: insert, replace, keep user text, remove', () => {
   assert.equal(second.split(START).length, 2);
   assert.equal(removeBlock(second).trim(), '# My own notes');
   assert.ok(upsertBlock(null, 'X').includes(END));
+  const crlf = upsertBlock('mine\r\nmore\r\n', 'A\nB');
+  assert.ok(!/[^\r]\n/.test(crlf), 'all line endings stay CRLF');
 });
 
-test('import sorts headings and skips duplicates and managed blocks', () => {
+test('damaged markers are refused, never guessed', () => {
+  assert.throws(() => upsertBlock(`${START}\nhalf`, 'X'), /damaged/);
+  assert.throws(() => upsertBlock(`${END}\n${START}`, 'X'), /damaged/);
+  assert.throws(() => upsertBlock(`${START}${END}${START}${END}`, 'X'), /damaged/);
+  assert.equal(assertMarkers('plain'), false);
+});
+
+test('import sorts headings, skips duplicates and managed blocks', () => {
   const doc = parse(TEMPLATE);
   const incoming = `${START}\n- managed line\n${END}\n# Writing style\n- No dashes\n## Who I am\n- Designer\n# Random notes\n- Something\n`;
   const r = mergeImport(doc, incoming, 'test');
@@ -101,7 +200,14 @@ test('import sorts headings and skips duplicates and managed blocks', () => {
   assert.match(out, /# My rules[\s\S]*- No dashes/);
   assert.match(out, /# Imported[\s\S]*- Something/);
   assert.doesNotMatch(out, /managed line/);
-  const again = mergeImport(doc, '- No dashes\n', 'test');
-  assert.equal(again.added, 0);
+  assert.equal(mergeImport(doc, '- No dashes\n', 'test').added, 0);
   assert.ok(r.added >= 3);
+});
+
+test('import survives damaged markers', () => {
+  const doc = parse(TEMPLATE);
+  mergeImport(doc, `${START}\n# My rules\n- Keep me\n`, 'broken');
+  const out = serialize(doc);
+  assert.match(out, /Keep me/);
+  assert.doesNotMatch(out, /tellonce:start/);
 });

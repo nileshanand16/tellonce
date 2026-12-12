@@ -7,15 +7,13 @@ export const SECTIONS = [
   { key: 'decisions', title: 'Decisions', aliases: ['decisions', 'decision', 'decision log'] },
 ];
 
-export const TEMPLATE = `<!--
-  tellonce: your one context file. Plain markdown, you own it.
-  Edit it, then run \`tellonce sync\` to update every AI tool.
+export const TEMPLATE = `Tell Once: your one context file. Plain markdown, you own it.
+Edit it, then run \`tellonce sync\` to update every AI tool. Text above the first "# " heading is never synced.
 
-  - Wrap anything that must never reach an AI in <!-- private --> ... <!-- /private -->
-  - A section whose title ends in "(private)" is never synced.
-  - Add (until 2026-12-31) to a line that should expire. \`tellonce check\` flags it after that date.
-  - Add <!-- allow --> to a line to stop it being redacted (for example, an email you want shared).
--->
+- A section titled like "# Job search (private)" is never synced.
+- Lines between \`<!-- private -->\` and \`<!-- /private -->\` are never synced.
+- Passwords, keys, phone numbers and emails are redacted on sync. Add \`<!-- allow -->\` to a line to share it anyway.
+- Add "(until 31 Dec 2026)" to a line that should expire. \`tellonce check\` flags it after that date.
 
 # About me
 
@@ -161,6 +159,7 @@ export function contentLines(text) {
   let inPrivate = false;
   let section = null;
   let sectionPrivate = false;
+  let preamble = true;
   text.split('\n').forEach((line, i) => {
     if (FENCE.test(line)) inFence = !inFence;
     if (/<!--\s*private\s*-->/i.test(line)) inPrivate = true;
@@ -178,10 +177,23 @@ export function contentLines(text) {
     if (h) {
       section = h[1].trim();
       sectionPrivate = isPrivateSection(section);
+      preamble = false;
       return;
     }
     if (!line.trim() || /^#{2,6}\s/.test(line)) return;
-    out.push({ line: i + 1, text: line, section, private: wasPrivate || sectionPrivate, inFence });
+    out.push({ line: i + 1, text: line, section, private: wasPrivate || sectionPrivate || preamble, preamble, inFence });
   });
   return out;
+}
+
+/**
+ * Resolve the section a fact should go to: a standard key/alias, or the exact
+ * title of a section that already exists. Returns null when unknown, so a typo
+ * does not silently create a new section.
+ */
+export function resolveSection(doc, key) {
+  const def = SECTIONS.find((s) => s.key === normTitle(key) || normTitle(s.title) === normTitle(key) || s.aliases.includes(normTitle(key)));
+  if (def) return def.key;
+  const existing = doc.sections.find((s) => normTitle(s.title) === normTitle(key) && !isPrivateSection(s.title));
+  return existing ? existing.title : null;
 }

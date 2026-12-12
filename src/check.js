@@ -1,34 +1,59 @@
-// Health check: too long, stale, conflicts, secrets, unsorted imports.
-import { contentLines, parse } from './context.js';
+// Health check: too long, stale, conflicts, duplicates, secrets, unsorted imports.
+import { contentLines, parse, normFact } from './context.js';
 import { scanLine, mask } from './secrets.js';
 import { render } from './render.js';
-import { today, isoDate } from './util.js';
+import { today, isoDate, estimateTokens } from './util.js';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const MON = '(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\.?';
-const DATE_PATTERNS = [
-  { re: /\b(\d{4})-(\d{2})-(\d{2})\b/g, get: (m) => [+m[1], +m[2] - 1, +m[3], true] },
-  { re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+${MON},?(?:\\s+(\\d{4}))?\\b`, 'gi'), get: (m) => [m[3] ? +m[3] : null, MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()), +m[1], !!m[3]] },
-  { re: new RegExp(`\\b${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\d)(?:,?\\s+(\\d{4}))?`, 'gi'), get: (m) => [m[3] ? +m[3] : null, MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()), +m[2], !!m[3]] },
-];
-const EXPIRY = /\((?:until|expires?:?|valid until|till)\s+([^)]+)\)/i;
-const EVENT_WORDS =
-  /\b(interview|meeting|call|deadline|due|scheduled|appointment|launch|demo|exam|flight|event|round|presentation|submit|submission|reminder|follow[ -]?up|next week|this week|tomorrow|upcoming|on hold|pending)\b/i;
+const mon = (s) => MONTHS.indexOf(s.slice(0, 3).toLowerCase());
 
+function datePatterns(order) {
+  return [
+    // 2026-11-27, 2026/11/27
+    { re: /\b(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\b/g, get: (m) => [+m[1], +m[2] - 1, +m[3]] },
+    // 27/11/2026 or 11/27/2026 (order from config), 27-11-2026, 27.11.2026
+    {
+      re: /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/g,
+      get: (m) => {
+        let [a, b] = [+m[1], +m[2]];
+        let [d, mo] = order === 'mdy' ? [b, a] : [a, b];
+        if (mo > 12 && d <= 12) [d, mo] = [mo, d]; // unambiguous the other way round
+        return [+m[3], mo - 1, d];
+      },
+    },
+    // 27 Nov, 27th November 2026
+    { re: new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?${MON},?(?:\\s+(\\d{4}))?\\b`, 'gi'), get: (m) => [m[3] ? +m[3] : null, mon(m[2]), +m[1]] },
+    // Nov 27, November 27th, 2026
+    { re: new RegExp(`\\b${MON}\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b(?!\\d)(?:,?\\s+(\\d{4}))?`, 'gi'), get: (m) => [m[3] ? +m[3] : null, mon(m[1]), +m[2]] },
+  ];
+}
+
+const EXPIRY = /\((?:until|expires?:?|valid until|till|through)\s+([^)]+)\)/i;
+const EVENT_WORDS =
+  /\b(interview|meeting|call|deadline|due|scheduled|appointment|launch|demo|exam|flight|event|round|presentation|submit|submission|reminder|follow[ -]?up|next week|this week|tomorrow|upcoming|pending|booked|trip|travel|visit)\b/i;
 const DAY = 86400000;
 
-export function parseDates(text, now = today()) {
+export function parseDates(text, now = today(), order = 'dmy') {
   const found = [];
-  for (const p of DATE_PATTERNS) {
+  const seen = new Set();
+  for (const p of datePatterns(order)) {
     for (const m of text.matchAll(p.re)) {
-      let [y, mo, d, hasYear] = p.get(m);
-      if (mo < 0 || d < 1 || d > 31) continue;
-      if (y == null) {
+      // skip text already matched by an earlier pattern
+      const key = `${m.index}`;
+      if ([...seen].some((s) => Math.abs(+s - m.index) < 3)) continue;
+      let [y, mo, d] = p.get(m);
+      if (mo < 0 || mo > 11 || d < 1 || d > 31) continue;
+      const hasYear = y != null;
+      if (!hasYear) {
         y = now.getFullYear();
         // a yearless date far in the past most likely means next year
         if (new Date(y, mo, d) < new Date(now.getTime() - 180 * DAY)) y += 1;
       }
-      found.push({ date: new Date(y, mo, d), raw: m[0], hasYear });
+      const date = new Date(y, mo, d);
+      if (date.getMonth() !== mo) continue; // 31 Feb etc.
+      seen.add(key);
+      found.push({ date, raw: m[0], hasYear });
     }
   }
   return found;
@@ -61,60 +86,61 @@ function jaccard(a, b) {
 const YEARS = /(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b/i;
 
 /**
- * @returns {Array<{type, level: 'error'|'warn'|'info', line?: number, message: string}>}
+ * @returns {{ findings: Array<{type, level: 'error'|'warn'|'info', line?: number, message: string}>, renderedLines: number, tokens: number }}
  */
-export function check(source, { maxLines = 200, now = today() } = {}) {
+export function check(source, { maxLines = 200, maxTokens = 4000, now = today(), dateOrder = 'dmy' } = {}) {
   const findings = [];
   const rendered = render(source);
+  const tokens = estimateTokens(rendered.text);
   const lines = contentLines(source);
 
   // 1. length
-  if (rendered.lines > maxLines) {
+  if (rendered.lines > maxLines || tokens > maxTokens) {
     findings.push({
       type: 'length',
       level: 'warn',
-      message: `Too long: ${rendered.lines} lines reach your AI tools (limit ${maxLines}). Long context files get partly ignored. Move old details into a "(private)" section or delete them.`,
+      message: `Too long: ${rendered.lines} lines, about ${tokens} tokens reach your AI tools (limits: ${maxLines} lines, ${maxTokens} tokens). Long context gets partly ignored and costs tokens in every session. Move old details into a "(private)" section or delete them.`,
     });
   }
 
   // 2. stale
   for (const l of lines) {
+    if (l.inFence || l.preamble) continue;
     const exp = l.text.match(EXPIRY);
     if (exp) {
-      const ds = parseDates(exp[1], now);
+      const ds = parseDates(exp[1], now, dateOrder);
       if (ds.length && ds[0].date < now) {
         findings.push({ type: 'stale', level: 'warn', line: l.line, message: `Expired on ${isoDate(ds[0].date)}: "${short(l.text)}"` });
-        continue;
       }
+      continue;
     }
     if (!EVENT_WORDS.test(l.text)) continue;
-    const past = parseDates(l.text, now).filter((d) => d.date < now);
+    const past = parseDates(l.text, now, dateOrder).filter((d) => d.date < now);
     if (past.length) {
-      findings.push({
-        type: 'stale',
-        level: 'warn',
-        line: l.line,
-        message: `Date has passed (${past[0].raw.trim()}): "${short(l.text)}". Update or remove it.`,
-      });
+      findings.push({ type: 'stale', level: 'warn', line: l.line, message: `Date has passed (${past[0].raw.trim()}): "${short(l.text)}". Update or remove it.` });
     }
   }
 
-  // 3. conflicts (only between lines that reach the AI)
+  // 3. conflicts and duplicates (only between lines that reach the AI)
   const pub = lines.filter((l) => !l.private && !l.inFence);
-  const info = pub.map((l) => ({ ...l, w: words(l.text), neg: NEG.test(l.text), yrs: l.text.match(YEARS) }));
+  const info = pub.map((l) => ({ ...l, w: words(l.text), n: normFact(l.text), neg: NEG.test(l.text), yrs: l.text.match(YEARS) }));
   for (let i = 0; i < info.length; i++) {
     for (let j = i + 1; j < info.length; j++) {
       const a = info[i];
       const b = info[j];
+      if (a.n && a.n === b.n) {
+        findings.push({ type: 'duplicate', level: 'info', line: b.line, message: `Duplicate of line ${a.line}: "${short(b.text)}"` });
+        continue;
+      }
       const sim = jaccard(a.w, b.w);
-      if (a.neg !== b.neg && sim >= 0.5 && Math.min(a.w.size, b.w.size) >= 1) {
+      if (a.neg !== b.neg && sim >= 0.5) {
         findings.push({
           type: 'conflict',
           level: 'warn',
           line: a.line,
           message: `These may contradict each other:\n      line ${a.line}: "${short(a.text)}"\n      line ${b.line}: "${short(b.text)}"`,
         });
-      } else if (a.yrs && b.yrs && a.yrs[1] !== b.yrs[1] && sim >= 0.34) {
+      } else if (a.yrs && b.yrs && parseFloat(a.yrs[1]) !== parseFloat(b.yrs[1]) && sim >= 0.34) {
         findings.push({
           type: 'conflict',
           level: 'warn',
@@ -160,10 +186,13 @@ export function check(source, { maxLines = 200, now = today() } = {}) {
       });
     }
   }
+  if (/<!--\s*tellonce:(start|end)\s*-->/.test(source)) {
+    findings.push({ type: 'markers', level: 'warn', message: 'Your context file contains tellonce sync markers, probably pasted from a synced file. Remove the <!-- tellonce:start/end --> lines.' });
+  }
 
   const order = { error: 0, warn: 1, info: 2 };
   findings.sort((x, y) => order[x.level] - order[y.level] || (x.line || 0) - (y.line || 0));
-  return { findings, renderedLines: rendered.lines };
+  return { findings, renderedLines: rendered.lines, tokens };
 }
 
 function short(t, n = 90) {

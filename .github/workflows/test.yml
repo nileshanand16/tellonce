@@ -1,0 +1,32 @@
+name: test
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [18, 20, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --version
+      - run: npm test
+      - name: CLI smoke test
+        shell: bash
+        env:
+          TELLONCE_HOME: ${{ runner.temp }}/tl
+          TELLONCE_USER_HOME: ${{ runner.temp }}/home
+        run: |
+          mkdir -p "$TELLONCE_USER_HOME/.claude"
+          node bin/tellonce init --no-discover
+          node bin/tellonce add rules "No dashes in my writing"
+          node bin/tellonce check
+          grep -q "No dashes" "$TELLONCE_USER_HOME/.claude/CLAUDE.md"
+          node bin/tellonce unsync
+          test ! -f "$TELLONCE_USER_HOME/.claude/CLAUDE.md"

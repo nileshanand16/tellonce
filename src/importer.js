@@ -2,12 +2,22 @@
 import path from 'node:path';
 import { parse, sectionDef, ensureSection, normFact, contentLines } from './context.js';
 import { removeBlock } from './sync.js';
-import { expandHome, exists } from './util.js';
-
-export const KNOWN_SOURCES = ['~/.claude/CLAUDE.md', '~/.codex/AGENTS.md', '~/.gemini/GEMINI.md'];
+import { exists } from './util.js';
+import { TOOLS } from './config.js';
 
 export function discover() {
-  return KNOWN_SOURCES.map(expandHome).filter(exists);
+  return Object.values(TOOLS)
+    .map((t) => path.join(t.dir(), t.file))
+    .filter(exists);
+}
+
+function stripManaged(text) {
+  try {
+    return removeBlock(text);
+  } catch {
+    // damaged markers: drop just the marker lines, keep the text
+    return text.replace(/^.*<!--\s*(tellonce:(start|end)|Managed by Tell Once)[^>]*-->.*$/gim, '');
+  }
 }
 
 /**
@@ -18,7 +28,7 @@ export function discover() {
  * @returns {{ added: number, skipped: number, sorted: Record<string, number> }}
  */
 export function mergeImport(doc, incoming, label) {
-  const clean = removeBlock(incoming).replace(/\r\n/g, '\n');
+  const clean = stripManaged(incoming.replace(/\r\n/g, '\n'));
   const existing = new Set(
     contentLines(doc.preamble.join('\n') + '\n' + doc.sections.map((s) => `# ${s.title}\n${s.lines.join('\n')}`).join('\n')).map((l) => normFact(l.text))
   );

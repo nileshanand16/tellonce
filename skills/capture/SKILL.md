@@ -1,6 +1,6 @@
 ---
 name: capture
-description: Save a lasting fact, preference, rule, project detail or decision to the user's tellonce file, only after they say yes. Use when the user states something durable about themselves or how they work ("no dashes in my writing", "I now have 5 years of experience", "we decided to use Postgres"), or asks to remember / save something to their context.
+description: Save a lasting fact, preference, rule, project detail or decision to the user's Tell Once context file, only after they say yes. Use when the user states something durable about themselves or how they work ("no dashes in my writing", "I now have 5 years of experience", "we decided to use Postgres"), or asks to remember / save something to their context.
 ---
 
 # Save to context (ask first)
@@ -14,13 +14,14 @@ Offer only for facts that will still matter next week:
 - Projects: what they are working on, stack, status
 - Decisions: choices made and why
 
-Do not offer for one-off task details, temporary state, or anything secret (passwords, keys, phone numbers, addresses). Offer at most once per fact, and do not interrupt a task mid-flow: finish the current step, then ask.
+Do not offer for one-off task details, temporary state, or anything secret (passwords, keys, phone numbers, addresses, ID numbers). Offer at most once per fact. Do not interrupt a task: finish the current step, then ask.
 
 ## Steps
-1. Check private mode: run `tellonce private status` (if `tellonce` is not on PATH, use `"${CLAUDE_PLUGIN_ROOT}/bin/tellonce"`). If it is on, do not offer and do not save.
-2. Write the fact as one short, standalone line in the user's own words. Pick the section: `about`, `rules`, `projects` or `decisions`.
-3. Ask with the AskUserQuestion tool. Question: `Save to your context? "<fact>" → <Section>`. Options: **Yes**, **No**, **Edit** (the user can type a new wording via Other/Edit).
-4. On **Yes**: run `tellonce add <section> "<fact>"`. It saves and syncs to every tool. If the fact replaces an older one (for example experience 4.7 → 5 years), use `tellonce replace "<old text>" "<new text>"` instead of adding a second line.
-5. On **Edit**: use their wording, then save as in step 4.
-6. On **No**: do nothing and do not ask about this fact again in this session.
-7. Report in one line what was saved. If the command printed a conflict warning, show it and ask which line to keep.
+1. Use `tellonce` (if it is not on PATH, use `"${CLAUDE_PLUGIN_ROOT}/bin/tellonce"`). Pass `--session <id>` with this session's id from the Tell Once session note on every add, replace and private command.
+2. Check private mode: `tellonce private status --session <id>`. If it is on, do not offer and do not save.
+3. Write the fact as one short, standalone line in the user's own words. Pick the section: `about`, `rules`, `projects` or `decisions`.
+4. Ask with the AskUserQuestion tool. Question: `Save to your context? "<fact>" → <Section>`. Options: **Yes**, **No**, **Edit** (the user can type new wording).
+5. On **Yes**: run `tellonce add <section> "<fact>" --session <id>`. It saves and syncs to every tool. If the fact replaces an older one (for example experience 4.7 → 5 years), use `tellonce replace "<old text>" "<new text>" --session <id>` instead of adding a second line; run it with `--dry-run` first if you are unsure what it will change.
+6. On **Edit**: use their wording, then save as in step 5.
+7. On **No**: do nothing, and do not ask about this fact again in this session.
+8. Report in one line what was saved. If the command printed a conflict warning, show it and ask which line to keep. If it refused (private mode, looks like a secret), tell the user why and do not retry with --force unless they ask.

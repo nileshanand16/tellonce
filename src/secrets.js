@@ -1,34 +1,99 @@
-// Finds secrets (passwords, API keys) and personal data (phones, emails) in text.
+// Finds secrets and personal data in text, so they can be flagged and redacted.
+//
+// This is pattern matching, not a guarantee. It catches labelled secrets
+// ("password: ..."), well-known API key formats, card numbers, connection strings,
+// phones, emails and some ID numbers. It does NOT understand secrets written in
+// free sentences, street addresses, or formats it has no pattern for.
 // Values are never printed in full: use mask() for display.
 
-const KEYWORD =
-  /\b(password|passwd|pwd|passcode|pass code|pin|secret|api[ _-]?key|access[ _-]?token|auth[ _-]?token|token)\b(\s*\([^)]*\))?\s*(?:is|:|=|-|–)\s*["'`]?([^\s"'`,;)]{3,})/gi;
+const ALLOW = /<!--\s*allow\s*-->/i;
+
+// label + separator + value, e.g. "password: x", "API key = x", "pin is 1234"
+const LABELLED =
+  /\b(password|passwd|pwd|pw|passcode|passphrase|pass code|pin|otp|secret|secret key|client secret|api[ _-]?key|apikey|access[ _-]?key|access[ _-]?token|auth[ _-]?token|refresh[ _-]?token|token|credentials?|key)\b(?:\s*\([^)]*\))?\s*(?:is|:|=|-|–|—|→)\s*["'`]?([^\s"'`,;)]{3,})/gi;
+
+// "password Hunter22!" without a separator: only when the value has a digit or symbol
+const LOOSE = /\b(password|passwd|pwd|passcode|passphrase)\s+["'`]?([^\s"'`,;)]*[\d@#$%^&*!][^\s"'`,;)]*)/gi;
+
+const NOT_VALUES = /^(redacted|\[redacted\]|none|n\/?a|null|empty|xxx+|\*+|\.{3}|<.*>|manager|reset|protected|required|less|less\.?)$/i;
 
 const TOKENS = [
-  { name: 'OpenAI/Anthropic key', re: /\bsk-(?:ant-)?[A-Za-z0-9_-]{20,}/g },
+  { name: 'Anthropic key', re: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
+  { name: 'OpenAI key', re: /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}/g },
+  { name: 'Stripe key', re: /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}/g },
   { name: 'GitHub token', re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}/g },
-  { name: 'AWS key', re: /\bAKIA[0-9A-Z]{16}\b/g },
+  { name: 'GitLab token', re: /\bglpat-[A-Za-z0-9_-]{20,}/g },
+  { name: 'AWS key', re: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   { name: 'Slack token', re: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g },
   { name: 'Google API key', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
+  { name: 'Google OAuth token', re: /\bya29\.[0-9A-Za-z_-]{20,}/g },
+  { name: 'npm token', re: /\bnpm_[A-Za-z0-9]{36}\b/g },
+  { name: 'Hugging Face token', re: /\bhf_[A-Za-z0-9]{30,}\b/g },
+  { name: 'SendGrid key', re: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g },
+  { name: 'Telegram bot token', re: /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/g },
   { name: 'JWT', re: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g },
   { name: 'private key', re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/g },
+  { name: 'bearer token', re: /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/g },
+  { name: 'password in URL', re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s@/]+@[^\s]+/gi },
 ];
 
 const EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
-const PHONE_CANDIDATE = /(?<![\w.])\+?\d[\d\s().-]{8,17}\d(?![\w.])/g;
+const PHONE_CANDIDATE = /(?<![\w.\/])\+?\d[\d\s().-]{8,17}\d(?![\w.\/])/g;
+const CARD_CANDIDATE = /(?<![\w.])\d(?:[ -]?\d){12,18}(?![\w.])/g;
+const AADHAAR = /(?<![\w.])[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?![\w.])/g;
+const PAN = /\b[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z]\b/g;
+const SSN = /\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
+const LONG_RANDOM = /(?<![\w/.-])[A-Za-z0-9_-]{32,}(?![\w/.-])/g;
 
-const ALLOW = /<!--\s*allow\s*-->/i;
+function luhn(digits) {
+  let sum = 0;
+  let alt = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = +digits[i];
+    if (alt) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alt = !alt;
+  }
+  return sum % 10 === 0;
+}
+
+// Verhoeff checksum, used by Aadhaar numbers
+const VD = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 0, 6, 7, 8, 9, 5], [2, 3, 4, 0, 1, 7, 8, 9, 5, 6], [3, 4, 0, 1, 2, 8, 9, 5, 6, 7], [4, 0, 1, 2, 3, 9, 5, 6, 7, 8],
+  [5, 9, 8, 7, 6, 0, 4, 3, 2, 1], [6, 5, 9, 8, 7, 1, 0, 4, 3, 2], [7, 6, 5, 9, 8, 2, 1, 0, 4, 3], [8, 7, 6, 5, 9, 3, 2, 1, 0, 4], [9, 8, 7, 6, 5, 4, 3, 2, 1, 0],
+];
+const VP = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 5, 7, 6, 2, 8, 3, 0, 9, 4], [5, 8, 0, 3, 7, 9, 6, 1, 4, 2], [8, 9, 1, 6, 0, 4, 3, 5, 2, 7],
+  [9, 4, 5, 3, 1, 2, 6, 8, 7, 0], [4, 2, 8, 6, 5, 7, 3, 9, 0, 1], [2, 7, 9, 3, 8, 0, 6, 4, 1, 5], [7, 0, 4, 6, 9, 1, 3, 2, 5, 8],
+];
+function verhoeff(digits) {
+  let c = 0;
+  const r = digits.split('').reverse().map(Number);
+  for (let i = 0; i < r.length; i++) c = VD[c][VP[i % 8][r[i]]];
+  return c === 0;
+}
 
 function isPhone(s) {
   const t = s.trim();
   const d = t.replace(/\D/g, '');
   if (d.length < 10 || d.length > 13) return false;
   if (/^\d{4}\s*[-–]\s*\d{4}/.test(t)) return false; // year range like 2019-2023
+  if (/^(19|20)\d{2}[-./](0?[1-9]|1[0-2])[-./]/.test(t)) return false; // a date
   if (t.startsWith('+')) return true; // international format
   if (/^[6-9]\d{9}$/.test(d)) return true; // Indian mobile
   if (/^0[6-9]\d{9}$/.test(d)) return true;
   if (/^\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}$/.test(t)) return true; // US style
   return false;
+}
+
+function looksRandom(s) {
+  if (/^[0-9a-f]+$/i.test(s)) return false; // hex: git hashes, ids
+  if (!/[a-z]/.test(s) || !/[A-Z]/.test(s) || !/\d/.test(s)) return false;
+  if (/[-_]/.test(s) && s.split(/[-_]/).every((w) => /^[A-Za-z]+$|^\d+$/.test(w))) return false; // kebab/snake words
+  return true;
 }
 
 /**
@@ -37,25 +102,47 @@ function isPhone(s) {
 export function scanLine(line) {
   if (ALLOW.test(line)) return [];
   const hits = [];
-  for (const m of line.matchAll(KEYWORD)) {
-    const value = m[3];
-    if (/^(redacted|\[redacted\]|none|n\/a|xxx+|\*+)$/i.test(value)) continue;
-    hits.push({ kind: 'secret', name: m[1].toLowerCase(), value, index: m.index + m[0].lastIndexOf(value) });
-  }
-  for (const t of TOKENS) {
-    for (const m of line.matchAll(t.re)) {
-      if (hits.some((h) => h.value.includes(m[0]) || m[0].includes(h.value))) continue;
-      hits.push({ kind: 'secret', name: t.name, value: m[0], index: m.index });
+  const overlaps = (v) => hits.some((h) => h.value.includes(v) || v.includes(h.value));
+  const push = (kind, name, value, index) => {
+    if (!value || overlaps(value)) return;
+    hits.push({ kind, name, value, index });
+  };
+
+  for (const t of TOKENS) for (const m of line.matchAll(t.re)) push('secret', t.name, m[0], m.index);
+  for (const re of [LABELLED, LOOSE]) {
+    for (const m of line.matchAll(re)) {
+      const value = m[2];
+      if (NOT_VALUES.test(value)) continue;
+      // "PIN code 560001" style postcodes and "token count" style words are not secrets
+      if (/^pin$/i.test(m[1]) && /^\d{6}$/.test(value) && /pin\s*code/i.test(m[0])) continue;
+      const label = m[1].toLowerCase();
+      const passwordLike = /^(password|passwd|pwd|pw|passcode|passphrase|pass code)$/.test(label);
+      const pinLike = /^(pin|otp)$/.test(label);
+      if (pinLike && !/^\d{4,8}$/.test(value)) continue;
+      // generic labels ("token", "key", "secret") need a value that looks like a key, not a word
+      if (!passwordLike && !pinLike && !(value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value))) continue;
+      push('secret', m[1].toLowerCase(), value, m.index + m[0].lastIndexOf(value));
     }
   }
-  for (const m of line.matchAll(EMAIL)) hits.push({ kind: 'personal', name: 'email', value: m[0], index: m.index });
+  for (const m of line.matchAll(CARD_CANDIDATE)) {
+    const d = m[0].replace(/\D/g, '');
+    if (d.length >= 13 && d.length <= 19 && luhn(d) && !/^(\d)\1+$/.test(d)) push('secret', 'card number', m[0], m.index);
+  }
+  for (const m of line.matchAll(EMAIL)) push('personal', 'email', m[0], m.index);
+  for (const m of line.matchAll(AADHAAR)) {
+    const d = m[0].replace(/\D/g, '');
+    if (d.length === 12 && verhoeff(d)) push('personal', 'Aadhaar number', m[0], m.index);
+  }
+  for (const m of line.matchAll(PAN)) push('personal', 'PAN', m[0], m.index);
+  for (const m of line.matchAll(SSN)) push('personal', 'SSN', m[0], m.index);
   for (const m of line.matchAll(PHONE_CANDIDATE)) {
     const v = m[0].trim();
-    if (!isPhone(v)) continue;
-    if (hits.some((h) => h.value.includes(v))) continue;
-    hits.push({ kind: 'personal', name: 'phone', value: v, index: m.index });
+    if (isPhone(v)) push('personal', 'phone', v, m.index);
   }
-  return hits;
+  for (const m of line.matchAll(LONG_RANDOM)) {
+    if (looksRandom(m[0])) push('secret', 'possible key', m[0], m.index);
+  }
+  return hits.sort((a, b) => a.index - b.index);
 }
 
 export function mask(value) {
@@ -67,7 +154,7 @@ export function mask(value) {
 export function redactLine(line) {
   const hits = scanLine(line);
   let out = line;
-  for (const h of hits.sort((a, b) => b.value.length - a.value.length)) {
+  for (const h of [...hits].sort((a, b) => b.value.length - a.value.length)) {
     out = out.split(h.value).join('[redacted]');
   }
   return { text: out, hits };

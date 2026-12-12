@@ -1,11 +1,14 @@
 {
   "name": "tellonce",
-  "owner": { "name": "tellonce" },
+  "owner": {
+    "name": "tellonce"
+  },
   "plugins": [
     {
       "name": "tellonce",
       "source": "./",
       "description": "One context file you own, synced to every AI tool. Asks before saving anything new."
     }
-  ]
+  ],
+  "description": "Tell Once: one context file you own, synced to every AI tool, with ask-before-save."
 }

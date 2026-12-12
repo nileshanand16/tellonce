@@ -10,7 +10,11 @@ const FENCE = /^\s*(```|~~~)/;
  */
 export function render(source, { redact = true, sections = null } = {}) {
   // 1. drop private blocks
-  let text = source.replace(/<!--\s*private\s*-->[\s\S]*?(<!--\s*\/private\s*-->|$)/gi, '');
+  let text = source
+    .replace(/\r\n/g, '\n')
+    .replace(/<!--\s*private\s*-->[\s\S]*?(<!--\s*\/private\s*-->|$)/gi, '')
+    // never nest our own markers if someone pasted a synced file in
+    .replace(/^.*<!--\s*(tellonce:(start|end)|Managed by Tell Once)[\s\S]*?-->.*$/gim, '');
   const doc = parse(text);
   const out = [];
   let redactions = 0;

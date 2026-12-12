@@ -2,28 +2,41 @@
 
 **Tell your AI once. Every tool remembers.**
 
-You tell Claude Code how you write, then tell Codex, then Cursor, then paste it into ChatGPT. Then something changes and you fix it in four places. Tell Once keeps it in one plain markdown file on your laptop and writes it into each tool's own format.
+You tell Claude Code how you write. Then Codex. Then Cursor. Then you paste it into ChatGPT. Then something changes and you fix it in four places.
 
-- **Local only.** No server, no account, no telemetry. Your file stays on your machine.
-- **Asks before saving.** The Claude Code plugin notices new facts ("no dashes in my writing") and asks *Save to your context? Yes / No / Edit*. Nothing is written without a yes.
-- **Health check.** It warns when the file gets too long for AI tools to follow, when dates have passed, when two rules contradict each other, and when a password, key, phone number or email is about to reach an AI.
-- **Private mode.** Mark a session off the record and nothing from it gets saved.
+Tell Once keeps it in **one plain markdown file on your laptop** and writes it into each tool's own format.
 
-## 30-second start
+- **Local only.** No server, no account, no telemetry. Your file never leaves your machine through Tell Once.
+- **Asks before saving.** In Claude Code, when you mention something lasting ("no dashes in my writing"), Claude asks *Save to your context? Yes / No / Edit*. Nothing is written without a yes.
+- **Health check.** Warns when the file is too long for AI tools to follow, when dates have passed, when two rules contradict each other, and when a password, key, phone number or email is about to reach an AI.
+- **Private mode.** Mark a session off the record and nothing from it is saved.
+- **Undo everything.** Every change is backed up. `tellonce restore` undoes one; `tellonce unsync` takes Tell Once out completely and puts your original files back.
+
+## Requirements
+
+Node.js 18 or newer (`node --version`). macOS, Linux and Windows.
+
+## Install
 
 ```sh
-git clone https://github.com/<you>/tellonce && cd tellonce && npm link   # puts `tellonce` on your PATH (no dependencies)
+npm install -g tellonce
+```
 
-tellonce init      # creates ~/.tellonce/context.md and imports ~/.claude/CLAUDE.md, ~/.codex/AGENTS.md if found
+Or from source: `git clone https://github.com/nileshanand16/tellonce && cd tellonce && npm link` (no dependencies to install).
+
+## 60-second start
+
+```sh
+tellonce init      # creates ~/.tellonce/context.md and imports ~/.claude/CLAUDE.md, ~/.codex/AGENTS.md, ~/.gemini/GEMINI.md if found
 tellonce edit      # tidy it up
-tellonce check     # length, stale dates, conflicts, secrets
+tellonce check     # length, stale dates, conflicts, duplicates, secrets
 tellonce sync      # writes it into every tool
 ```
 
-Change something once:
+Change something once, and every tool has it:
 
 ```sh
-tellonce replace "4.7 years" "5 years"   # updates the file and syncs everywhere
+tellonce replace "4.7 years" "5 years"
 tellonce add rules "No dashes in my writing"
 ```
 
@@ -31,15 +44,15 @@ tellonce add rules "No dashes in my writing"
 
 | Tool | File | Scope |
 | --- | --- | --- |
-| Claude Code | `~/.claude/CLAUDE.md` | every session |
-| Codex | `~/.codex/AGENTS.md` | every session |
+| Claude Code | `~/.claude/CLAUDE.md` (or `$CLAUDE_CONFIG_DIR`) | every session |
+| Codex | `~/.codex/AGENTS.md` (or `$CODEX_HOME`) | every session |
 | Gemini CLI | `~/.gemini/GEMINI.md` | every session |
 | Cursor | `.cursor/rules/tellonce.mdc` | per project: `tellonce sync --project` (kept out of git via `.git/info/exclude`) |
-| ChatGPT, Claude.ai | `tellonce export --short --copy` | paste into custom instructions (browser extension planned) |
+| ChatGPT, Claude.ai | `tellonce export --short --copy` | paste into custom instructions |
 
-Tools are switched on when their folder exists. Change with `tellonce targets enable codex`.
+A tool is switched on when its folder exists. Change it with `tellonce targets enable codex`.
 
-tellonce only owns the block between `<!-- tellonce:start -->` and `<!-- tellonce:end -->`. Anything else you wrote in those files stays. If a file was imported during `init`, its first sync replaces it (a backup goes to `~/.tellonce/backups/`) so the AI does not read everything twice.
+**What Tell Once changes in those files.** It only owns the block between `<!-- tellonce:start -->` and `<!-- tellonce:end -->`. Anything else you wrote stays. Symlinked files (dotfiles repos) are updated in place. If a file looks damaged (a start marker without an end), Tell Once refuses to touch it and tells you. A file that was imported during `init` is replaced on its first sync, so your AI does not read everything twice; the original is backed up and `tellonce unsync` puts it back.
 
 ## The file
 
@@ -52,59 +65,78 @@ tellonce only owns the block between `<!-- tellonce:start -->` and `<!-- tellonc
 - British spelling
 
 # Projects
-- Portfolio site: Next.js, deployed on Vercel
+- Portfolio site: Next.js on Vercel
 
 # Decisions
-- 2026-12-13: Postgres over Mongo for the billing service
+- 2026-12-13: Postgres over Mongo for billing, because reporting needs joins
+
+# Job search (private)
+- Never synced.
 ```
 
-Keeping things out of your AI tools:
+- `# Anything (private)`: a section that is never synced
+- `<!-- private -->` ... `<!-- /private -->`: lines that are never synced
+- `<!-- allow -->` at the end of a line: share it even if it looks like personal data
+- `(until 31 Dec 2026)`: `check` flags the line after that date
 
-- `<!-- private --> ... <!-- /private -->` around anything that must never be synced
-- a section titled `# Job search (private)` is never synced
-- secrets, phone numbers and emails are redacted on sync; add `<!-- allow -->` to a line you do want shared
-- `(until 2026-12-31)` on a line makes `check` flag it after that date
-
-See [`examples/context.md`](examples/context.md).
+Full example: [`examples/context.md`](examples/context.md).
 
 ## Claude Code plugin
 
 ```
-/plugin marketplace add <you>/tellonce
+/plugin marketplace add nileshanand16/tellonce
 /plugin install tellonce@tellonce
 ```
 
-The plugin bundles the CLI, so `tellonce` is on Claude's PATH. It adds:
+The plugin includes the CLI, so you do not need the npm install for Claude Code. It adds:
 
-- a session-start note telling Claude your context is managed, whether private mode is on, and any health issues
-- the **capture** skill: when you state a lasting fact, Claude asks *Save to your context?* (Yes / No / Edit) and saves only on yes
-- `/tellonce:save <fact>`, `/tellonce:private on|off`, `/tellonce:check`, `/tellonce:sync`, `/tellonce:status`
+- a short note at the start of each session: your context is managed, this session's id, private mode, health issues
+- the **capture** skill: Claude asks *Save to your context?* (Yes / No / Edit) and saves only on yes
+- `/tellonce:save <fact>`, `/tellonce:private [on|off|status] [all]`, `/tellonce:check`, `/tellonce:sync`, `/tellonce:status`, `/tellonce:undo`
 
 ## Commands
 
 ```
 tellonce init [--import <file>...] [--no-discover]
-tellonce import <file>... | -          # - reads stdin (paste ChatGPT custom instructions)
+tellonce import <file>... | -               # - reads stdin (paste ChatGPT custom instructions)
 tellonce sync [--project [dir]] [--dry-run]
-tellonce check
-tellonce add <about|rules|projects|decisions> "<fact>" [--no-sync]
-tellonce replace "<old>" "<new>"
+tellonce add <about|rules|projects|decisions> "<fact>"
+tellonce replace "<old>" "<new>" [--dry-run]
 tellonce remove "<text>"
+tellonce check [--json]
+tellonce status [--json]
 tellonce show [--synced]
 tellonce export --short [--max 1500] [--copy]
-tellonce private on|off|status [--hours 12]
-tellonce status | targets | edit | path
+tellonce private on|off|status [--session <id>] [--all] [--hours 12]
+tellonce restore [<number>] [--dry-run]
+tellonce unsync [--dry-run]
+tellonce targets [enable|disable <tool>]
+tellonce edit | path | version | help
 ```
 
-`TELLONCE_HOME` moves the data folder (default `~/.tellonce`).
+`add`, `replace` and `remove` sync automatically (`--no-sync` to skip). `TELLONCE_HOME` moves the data folder (default `~/.tellonce`).
 
-## Roadmap
+## Privacy: what to know
 
-- [x] CLI: init/import, sync, check, add/replace/remove, private mode, short export
-- [x] Claude Code plugin with ask-before-save
-- [ ] Website: landing page, demo, docs, simple editor for non-terminal users
-- [ ] Chrome extension: one-click context in ChatGPT, Claude.ai, Gemini
-- [ ] Paid later: sync across devices, shared team context
+- Tell Once makes no network requests. Your data lives in `~/.tellonce/` and in the tool files listed above.
+- **Your AI tools do send what they read to their providers.** Whatever is synced into CLAUDE.md, AGENTS.md or GEMINI.md reaches Anthropic, OpenAI or Google when you use those tools. That is why private sections and redaction exist.
+- **Redaction is pattern matching, not a guarantee.** It catches labelled secrets (`password: ...`, `token = ...`), common API key formats (OpenAI, Anthropic, GitHub, AWS, Stripe, Slack, Google and more), passwords in URLs, card numbers, phone numbers, emails, and Aadhaar/PAN/SSN numbers. It does **not** understand secrets written in a normal sentence, street addresses, or formats it has no pattern for. Keep real secrets in a password manager, not in your context.
+- Backups of changed files are kept in `~/.tellonce/backups/` (the last 20 per file). They can contain anything the original files contained.
+
+## Known limits
+
+- Every synced line is loaded into every session of every tool. Keep the file short; `check` warns above 200 lines or about 4,000 tokens. Token counts are estimates.
+- Stale-date and conflict detection are heuristics. They catch the common cases ("interview on 27 Nov", "never X" vs "use X"), not every one.
+- Private mode for a single session needs the plugin (it knows the session id). From a terminal, `tellonce private on` covers everything.
+- Claude Code on the web and other cloud sessions do not see your laptop's files.
+
+## Uninstall
+
+```sh
+tellonce unsync              # removes Tell Once from every tool and restores imported files
+npm uninstall -g tellonce
+rm -rf ~/.tellonce           # only if you also want your context file and backups gone
+```
 
 ## Development
 
@@ -112,4 +144,4 @@ tellonce status | targets | edit | path
 npm test   # node:test, no dependencies
 ```
 
-All rights reserved. See LICENSE.
+Copyright © 2026. All rights reserved. See [LICENSE](LICENSE).

@@ -1,12 +1,34 @@
 {
   "name": "tellonce",
   "version": "0.1.0",
-  "description": "One context file you own, synced to Claude Code, Codex, Cursor and more. Local only.",
+  "description": "Tell your AI once. One context file you own, synced to Claude Code, Codex, Gemini CLI and Cursor. Local only.",
   "type": "module",
-  "bin": { "tellonce": "bin/tellonce" },
-  "files": ["bin", "src", "README.md", "LICENSE"],
-  "scripts": { "test": "node --test test/*.test.js" },
-  "engines": { "node": ">=18" },
-  "keywords": ["claude", "claude-code", "codex", "cursor", "agents-md", "context", "ai"],
-  "license": "UNLICENSED"
+  "bin": {
+    "tellonce": "bin/tellonce"
+  },
+  "files": [
+    "bin",
+    "src",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node --test test/core.test.js test/cli.test.js",
+    "prepublishOnly": "npm test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "claude",
+    "claude-code",
+    "codex",
+    "cursor",
+    "agents-md",
+    "context",
+    "ai"
+  ],
+  "license": "UNLICENSED",
+  "homepage": "https://tellonce.ai"
 }

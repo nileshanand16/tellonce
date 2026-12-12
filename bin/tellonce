@@ -1,3 +1,10 @@
 #!/usr/bin/env node
-import { main } from '../src/cli.js';
-main(process.argv.slice(2));
+'use strict';
+// CommonJS entry (see bin/package.json) so it runs on every supported Node version,
+// including ones that refuse extensionless ES modules.
+const [major] = process.versions.node.split('.').map(Number);
+if (major < 18) {
+  console.error(`Tell Once needs Node.js 18 or newer. You have ${process.version}. Get it at https://nodejs.org`);
+  process.exit(1);
+}
+import('../src/cli.js').then((m) => m.main(process.argv.slice(2)));

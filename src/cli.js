@@ -1,48 +1,56 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { TEMPLATE, parse, serialize, addBullet, findSection, normFact, contentLines, SECTIONS, sectionDef } from './context.js';
+import { TEMPLATE, parse, serialize, addBullet, normFact, contentLines, SECTIONS, resolveSection } from './context.js';
 import { check } from './check.js';
 import { render, renderShort } from './render.js';
-import { sync, needsSync } from './sync.js';
-import { loadConfig, saveConfig, addProject, TOOLS } from './config.js';
+import { sync, unsync, needsSync, assertMarkers } from './sync.js';
+import { loadConfig, saveConfig, addProject, TOOLS, targetPath } from './config.js';
 import { discover, mergeImport, labelFor } from './importer.js';
 import { privateStatus, setPrivate } from './privacy.js';
+import { listOps, restoreOp } from './restore.js';
 import { scanLine, mask } from './secrets.js';
-import { paths, readText, writeText, exists, tildify, expandHome, backup, ocHome } from './util.js';
+import { paths, readText, writeText, exists, tildify, expandHome, backup, tlHome, withLock, newOpId, UserError, estimateTokens, realTarget } from './util.js';
 
-const VERSION = '0.1.0';
+export const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+
 const tty = process.stdout.isTTY && !process.env.NO_COLOR;
-const c = {
-  bold: (s) => (tty ? `\x1b[1m${s}\x1b[0m` : s),
-  dim: (s) => (tty ? `\x1b[2m${s}\x1b[0m` : s),
-  red: (s) => (tty ? `\x1b[31m${s}\x1b[0m` : s),
-  yellow: (s) => (tty ? `\x1b[33m${s}\x1b[0m` : s),
-  green: (s) => (tty ? `\x1b[32m${s}\x1b[0m` : s),
-  cyan: (s) => (tty ? `\x1b[36m${s}\x1b[0m` : s),
-};
+const paint = (code) => (s) => (tty ? `\x1b[${code}m${s}\x1b[0m` : String(s));
+const c = { bold: paint(1), dim: paint(2), red: paint(31), yellow: paint(33), green: paint(32), cyan: paint(36) };
 
 const HELP = `${c.bold('Tell Once')} ${VERSION}: tell your AI once, every tool remembers.
 
-${c.bold('Usage')}
-  tellonce init [--import <file>...] [--no-discover]   Create ~/.tellonce/context.md (imports CLAUDE.md, AGENTS.md if found)
-  tellonce import <file>... | -                        Import more context (use - to paste, e.g. ChatGPT custom instructions)
+${c.bold('Start')}
+  tellonce init [--import <file>...] [--no-discover]   Create ~/.tellonce/context.md (imports CLAUDE.md, AGENTS.md, GEMINI.md if found)
+  tellonce import <file>... | -                        Import more context (- reads stdin, e.g. pasted ChatGPT custom instructions)
   tellonce sync [--project [dir]] [--dry-run]          Write your context into every tool's file
-  tellonce check                                       Health check: length, stale dates, conflicts, secrets
-  tellonce add <section> "<fact>" [--no-sync]          Add a fact. Sections: about, rules, projects, decisions
-  tellonce replace "<old>" "<new>" [--no-sync]         Change text everywhere it appears (e.g. "4.7 years" "5 years")
-  tellonce remove "<text>" [--no-sync]                 Delete the line containing this text
-  tellonce show [--synced]                             Print the file (or exactly what your AI tools see)
+
+${c.bold('Change your context')}
+  tellonce add <section> "<fact>"                      Sections: about, rules, projects, decisions (or an existing section title)
+  tellonce replace "<old>" "<new>" [--dry-run]         Change text everywhere it appears, e.g. "4.7 years" "5 years"
+  tellonce remove "<text>"                             Delete the one line containing this text
+  tellonce edit                                        Open the file in your editor
+  (add, replace and remove sync automatically; pass --no-sync to skip)
+
+${c.bold('Check and see')}
+  tellonce check [--json]                              Health check: length, stale dates, conflicts, duplicates, secrets
+  tellonce status [--json]                             Where things are, what is synced, what needs attention
+  tellonce show [--synced]                             Print the file, or exactly what your AI tools see
   tellonce export --short [--max 1500] [--copy]        Short version for ChatGPT / Claude.ai custom instructions
-  tellonce private on|off|status [--hours 12]          Off the record: nothing gets saved while on
-  tellonce status                                      Where things are, what is synced, what needs attention
-  tellonce targets [enable|disable <tool>]             Choose which tools to sync (${Object.keys(TOOLS).join(', ')})
-  tellonce edit                                        Open the file in $EDITOR
-  tellonce path                                        Print the context file path
 
-${c.bold('Everything stays on this computer.')} No server, no account.`;
+${c.bold('Privacy and undo')}
+  tellonce private on|off|status [--session <id>] [--all] [--hours 12]
+                                                       Off the record: nothing is saved while on
+  tellonce restore [<number>] [--dry-run]              List recent changes, or undo one
+  tellonce unsync [--dry-run]                          Take Tell Once out of every tool (puts original files back)
+  tellonce targets [enable|disable <tool>]             Choose tools: ${Object.keys(TOOLS).join(', ')}
+  tellonce path | version | help
 
-function parseArgs(argv) {
+Everything stays on this computer. No server, no account, no telemetry.`;
+
+const VALUE_FLAGS = new Set(['max', 'hours', 'project', 'session']);
+
+export function parseArgs(argv) {
   const args = [];
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
@@ -51,22 +59,21 @@ function parseArgs(argv) {
       args.push(...argv.slice(i + 1));
       break;
     }
-    if (a.startsWith('--')) {
-      const [k, v] = a.slice(2).split('=');
-      const next = argv[i + 1];
-      if (v !== undefined) flags[k] = v;
-      else if (['import', 'max', 'hours', 'project'].includes(k) && next && !next.startsWith('-')) {
-        if (k === 'import') {
-          flags.import = flags.import || [];
-          while (argv[i + 1] && !argv[i + 1].startsWith('--')) flags.import.push(argv[++i]);
-        } else flags[k] = argv[++i];
-      } else flags[k] = true;
-    } else args.push(a);
+    if (a.startsWith('--') && a.length > 2) {
+      const eq = a.indexOf('=');
+      const k = eq === -1 ? a.slice(2) : a.slice(2, eq);
+      if (eq !== -1) flags[k] = a.slice(eq + 1);
+      else if (k === 'import') {
+        flags.import = flags.import || [];
+        while (i + 1 < argv.length && (!argv[i + 1].startsWith('-') || argv[i + 1] === '-')) flags.import.push(argv[++i]);
+      } else if (VALUE_FLAGS.has(k) && i + 1 < argv.length && !argv[i + 1].startsWith('-')) flags[k] = argv[++i];
+      else flags[k] = true;
+    } else if (a === '-h') flags.help = true;
+    else if (a === '-v') flags.version = true;
+    else args.push(a);
   }
   return { args, flags };
 }
-
-class UserError extends Error {}
 
 function requireContext() {
   const file = paths.context();
@@ -76,11 +83,18 @@ function requireContext() {
 }
 
 function readInput(src) {
-  if (src === '-') return fs.readFileSync(0, 'utf8');
+  if (src === '-') {
+    if (process.stdin.isTTY) console.error(c.dim('Paste your text, then press Ctrl-D (Ctrl-Z then Enter on Windows):'));
+    return fs.readFileSync(0, 'utf8');
+  }
   const p = path.resolve(expandHome(src));
   const t = readText(p);
-  if (t == null) throw new UserError(`Cannot read ${src}`);
+  if (t == null) throw new UserError(`Cannot read ${src}: file not found.`);
   return t;
+}
+
+function checkOpts(config) {
+  return { maxLines: config.maxLines, maxTokens: config.maxTokens, dateOrder: config.dateOrder };
 }
 
 function printFindings(findings) {
@@ -89,26 +103,48 @@ function printFindings(findings) {
     return;
   }
   const icon = { error: c.red('✗'), warn: c.yellow('!'), info: c.cyan('i') };
-  for (const f of findings) {
-    console.log(`${icon[f.level]} ${f.line ? c.dim(`line ${f.line}: `) : ''}${f.message}`);
-  }
+  for (const f of findings) console.log(`${icon[f.level]} ${f.line ? c.dim(`line ${f.line}: `) : ''}${f.message}`);
   const n = (l) => findings.filter((f) => f.level === l).length;
   console.log(c.dim(`\n${n('error')} to fix, ${n('warn')} warnings, ${n('info')} notes`));
 }
 
-function doSync(text, config, flags = {}) {
+function assertNotPrivate(flags) {
+  const ps = privateStatus(flags.session);
+  if (ps.on) {
+    const scope = ps.scope === 'all' ? 'everywhere' : 'for this session';
+    throw new UserError(`Private mode is on ${scope} until ${new Date(ps.until).toLocaleString()}. Nothing was saved. Turn it off with \`tellonce private off${ps.scope === 'session' ? ` --session ${flags.session}` : ' --all'}\`.`);
+  }
+}
+
+function doSync(text, config, flags = {}, op = newOpId('sync')) {
   const projectDirs = [...config.projects];
   if (flags.project) {
-    const dir = flags.project === true ? process.cwd() : path.resolve(flags.project);
+    const dir = flags.project === true ? process.cwd() : path.resolve(expandHome(flags.project));
+    if (!exists(dir) || !fs.statSync(dir).isDirectory()) throw new UserError(`${flags.project} is not a folder.`);
     projectDirs.push(addProject(config, dir));
     if (!flags['dry-run']) saveConfig(config);
   }
-  const uniq = [...new Set(projectDirs)].filter(exists);
-  const r = sync(text, config, { dryRun: !!flags['dry-run'], projectDirs: uniq });
-  const verb = flags['dry-run'] ? c.yellow('would sync') : c.green('synced');
-  for (const x of r.results) console.log(`  ${x.status === 'unchanged' ? c.dim('=') : c.green('→')} ${x.label.padEnd(18)} ${tildify(x.file)} ${c.dim(x.status)}`);
-  console.log(`${verb} ${r.lines} lines${r.redactions ? `, ${c.yellow(`${r.redactions} secret/personal value(s) redacted`)}` : ''}`);
+  const missing = projectDirs.filter((d) => !exists(d));
+  const r = sync(text, config, { dryRun: !!flags['dry-run'], projectDirs: [...new Set(projectDirs)].filter(exists), op });
+  for (const x of r.results) {
+    const mark = x.status === 'skipped' ? c.red('✗') : x.status === 'unchanged' ? c.dim('=') : c.green('→');
+    console.log(`  ${mark} ${x.label.padEnd(18)} ${tildify(x.file)} ${c.dim(x.status)}`);
+    if (x.error) console.log(`    ${c.red(x.error)}`);
+  }
+  for (const d of missing) console.log(`  ${c.yellow('!')} project folder no longer exists, skipped: ${tildify(d)}`);
+  if (!r.results.length) console.log(c.yellow('No tools are switched on. Use `tellonce targets enable claude`.'));
+  const verb = flags['dry-run'] ? c.yellow('Would sync') : c.green('Synced');
+  console.log(`${verb} ${r.lines} lines (about ${estimateTokens(r.text)} tokens)${r.redactions ? `, ${c.yellow(`${r.redactions} secret/personal value(s) redacted`)}` : ''}`);
+  if (r.results.some((x) => x.status === 'skipped')) process.exitCode = 1;
   return r;
+}
+
+/** Save the context file (with backup) and sync unless --no-sync. */
+function saveAndSync(file, next, flags, kind) {
+  const op = newOpId(kind);
+  backup(file, op);
+  writeText(file, next);
+  if (!flags['no-sync']) doSync(next, loadConfig(), {}, op);
 }
 
 const commands = {
@@ -132,23 +168,36 @@ const commands = {
     if (fresh) text = TEMPLATE;
     const doc = parse(text);
 
-    const sources = [...(flags.import || [])].map((f) => (f === '-' ? f : path.resolve(expandHome(f))));
-    if (!flags['no-discover']) for (const f of discover()) if (!sources.includes(f)) sources.push(f);
+    const sources = (flags.import || []).map((f) => (f === '-' ? f : path.resolve(expandHome(f))));
+    // look for existing context only on the very first run
+    if (fresh && !flags['no-discover']) for (const f of discover()) if (!sources.includes(f)) sources.push(f);
+    if (!fresh && !sources.length) {
+      console.log(`Already set up: ${c.bold(tildify(file))}. Use ${c.bold('tellonce import <file>')} to bring in more.`);
+      return;
+    }
 
-    config.imported = config.imported || [];
+    const op = newOpId('init');
     for (const src of sources) {
       const incoming = readInput(src);
       const r = mergeImport(doc, incoming, labelFor(src));
       const where = Object.entries(r.sorted).map(([k, v]) => `${v} → ${k}`).join(', ');
       console.log(`${c.green('+')} imported ${src === '-' ? 'pasted text' : tildify(src)}: ${r.added} lines${r.skipped ? `, ${r.skipped} duplicates skipped` : ''}${where ? c.dim(` (${where})`) : ''}`);
-      if (src !== '-' && config.targets.some((t) => expandHome(t.path) === src) && !config.imported.includes(src)) config.imported.push(src);
+      // a tool file whose content now lives in context.md gets replaced on first sync
+      if (src !== '-' && config.targets.some((t) => targetPath(t) === src)) {
+        let marked = false;
+        try {
+          marked = assertMarkers(incoming, src);
+        } catch {}
+        if (!marked && !config.imported.includes(src)) config.imported.push(src);
+      }
     }
+    if (!fresh) backup(file, op);
     writeText(file, serialize(doc));
     saveConfig(config);
     console.log(`${fresh ? 'Created' : 'Updated'} ${c.bold(tildify(file))}`);
     const enabled = config.targets.filter((t) => t.enabled).map((t) => TOOLS[t.tool]?.label || t.tool);
     console.log(`Sync targets: ${enabled.join(', ') || 'none'} ${c.dim('(change with `tellonce targets`)')}`);
-    const { findings } = check(serialize(doc), { maxLines: config.maxLines });
+    const { findings } = check(serialize(doc), checkOpts(config));
     if (findings.length) {
       console.log(`\n${c.bold('Health check')}`);
       printFindings(findings);
@@ -158,68 +207,127 @@ const commands = {
 
   import({ args, flags }) {
     if (!args.length) throw new UserError('Usage: tellonce import <file>... (or - to paste from stdin)');
+    requireContext();
     return commands.init({ flags: { ...flags, import: args, 'no-discover': true } });
   },
 
   sync({ flags }) {
     const { text } = requireContext();
     const config = loadConfig();
-    const { findings } = check(text, { maxLines: config.maxLines });
+    const { findings } = check(text, checkOpts(config));
     const secrets = findings.filter((f) => f.type === 'secret' && f.level === 'error');
-    if (secrets.length) console.log(c.yellow(`! ${secrets.length} secret(s) found. They will be redacted. Run \`tellonce check\` to see where.`));
+    if (secrets.length) console.log(c.yellow(`! ${secrets.length} secret(s) found. They are redacted in what your tools see. Run \`tellonce check\` to see where.`));
     doSync(text, config, flags);
   },
 
-  check() {
+  unsync({ flags }) {
+    const config = loadConfig();
+    const results = unsync(config, { dryRun: !!flags['dry-run'] });
+    if (!results.length) console.log('Nothing to undo: no tool files contain a Tell Once block.');
+    for (const r of results) {
+      console.log(`  ${r.error ? c.red('✗') : c.green('←')} ${r.label.padEnd(18)} ${tildify(r.file)} ${c.dim(r.status)}`);
+      if (r.error) console.log(`    ${c.red(r.error)}`);
+    }
+    if (results.length && !flags['dry-run']) console.log(`Your context file is untouched: ${tildify(paths.context())}. Run ${c.bold('tellonce sync')} to turn it back on.`);
+  },
+
+  restore({ args, flags }) {
+    const ops = listOps();
+    if (!args.length) {
+      if (!ops.length) {
+        console.log('No changes recorded yet.');
+        return;
+      }
+      console.log(c.bold('Recent changes (newest first):'));
+      ops.slice(0, 15).forEach((o, i) => {
+        const files = [...new Set(o.files.map((f) => tildify(f.file)))];
+        console.log(`  ${String(i + 1).padStart(2)}. ${new Date(o.time).toLocaleString()}  ${o.kind.padEnd(8)} ${files.join(', ')}`);
+      });
+      console.log(c.dim('\nUndo one with `tellonce restore <number>`. Each undo is itself recorded, so it can be undone too.'));
+      return;
+    }
+    const n = Number(args[0]);
+    if (!Number.isInteger(n) || n < 1 || n > ops.length) throw new UserError(`Pick a number from 1 to ${ops.length} (see \`tellonce restore\`).`);
+    const results = restoreOp(ops[n - 1].op, { dryRun: !!flags['dry-run'] });
+    for (const r of results) {
+      console.log(`  ${r.error ? c.red('✗') : c.green('←')} ${tildify(r.file)} ${c.dim(r.status)}${r.error ? ' ' + c.red(r.error) : ''}`);
+    }
+    if (!flags['dry-run'] && results.some((r) => r.file === realTarget(paths.context()))) {
+      console.log(c.dim('Your context file changed. Run `tellonce sync` to update your tools.'));
+    }
+  },
+
+  check({ flags }) {
     const { text } = requireContext();
     const config = loadConfig();
-    const { findings, renderedLines } = check(text, { maxLines: config.maxLines });
-    console.log(c.dim(`${tildify(paths.context())}: ${renderedLines} lines reach your AI tools\n`));
-    printFindings(findings);
-    if (findings.some((f) => f.level === 'error')) process.exitCode = 1;
+    const result = check(text, checkOpts(config));
+    if (flags.json) {
+      console.log(JSON.stringify(result, null, 2));
+    } else {
+      console.log(c.dim(`${tildify(paths.context())}: ${result.renderedLines} lines, about ${result.tokens} tokens reach your AI tools\n`));
+      printFindings(result.findings);
+    }
+    if (result.findings.some((f) => f.level === 'error')) process.exitCode = 1;
   },
 
   add({ args, flags }) {
     const [sectionKey, ...rest] = args;
     const fact = rest.join(' ').trim();
-    if (!sectionKey || !fact) throw new UserError(`Usage: tellonce add <section> "<fact>"\nSections: ${SECTIONS.map((s) => s.key).join(', ')} (or any section title)`);
-    const ps = privateStatus();
-    if (ps.on) throw new UserError(`Private mode is on until ${new Date(ps.until).toLocaleString()}. Nothing was saved. Turn it off with \`tellonce private off\`.`);
+    if (!sectionKey || !fact) throw new UserError(`Usage: tellonce add <section> "<fact>"\nSections: ${SECTIONS.map((s) => s.key).join(', ')} (or the title of a section you already have)`);
+    if (/\n/.test(fact)) throw new UserError('Add one line at a time.');
+    assertNotPrivate(flags);
     const hits = scanLine(fact).filter((h) => h.kind === 'secret');
     if (hits.length && !flags.force) throw new UserError(`That looks like a secret (${hits.map((h) => `${h.name}: ${mask(h.value)}`).join(', ')}). Not saved. Use --force to save it anyway.`);
 
     const { file, text } = requireContext();
+    const doc = parse(text);
+    const key = resolveSection(doc, sectionKey);
+    if (!key) throw new UserError(`Unknown section "${sectionKey}". Use one of: ${SECTIONS.map((s) => s.key).join(', ')}, or the exact title of a section in your file.`);
     const n = normFact(fact);
+    if (!n) throw new UserError('That fact is empty.');
     const dup = contentLines(text).find((l) => normFact(l.text) === n);
     if (dup) {
       console.log(c.dim(`Already in your context (line ${dup.line}). Nothing changed.`));
       return;
     }
-    const doc = parse(text);
-    const s = addBullet(doc, sectionDef(sectionKey) ? sectionKey : sectionKey, fact);
+    const s = addBullet(doc, key, fact);
     const next = serialize(doc);
-    writeText(file, next);
+    // warn about conflicts the new fact introduces
+    const sig = (f) => f.message.replace(/line \d+/g, '');
+    const before = new Set(check(text).findings.filter((f) => f.type === 'conflict').map(sig));
+    const added = check(next).findings.filter((f) => f.type === 'conflict' && !before.has(sig(f)));
+    saveAndSync(file, next, flags, 'add');
     console.log(`${c.green('+')} Saved to ${c.bold(s.title)}: ${fact}`);
-    // warn about new conflicts the fact introduced
-    const before = new Set(check(text).findings.filter((f) => f.type === 'conflict').map((f) => f.message.replace(/line \d+/g, '')));
-    const added = check(next).findings.filter((f) => f.type === 'conflict' && !before.has(f.message.replace(/line \d+/g, '')));
     for (const f of added) console.log(`${c.yellow('!')} ${f.message}`);
-    if (!flags['no-sync']) doSync(next, loadConfig());
   },
 
   replace({ args, flags }) {
     const [from, to] = args;
-    if (from == null || to == null) throw new UserError('Usage: tellonce replace "<old text>" "<new text>"');
-    const ps = privateStatus();
-    if (ps.on) throw new UserError('Private mode is on. Nothing was changed.');
+    if (!from || to == null) throw new UserError('Usage: tellonce replace "<old text>" "<new text>"');
+    assertNotPrivate(flags);
     const { file, text } = requireContext();
-    const count = text.split(from).length - 1;
-    if (!count) throw new UserError(`"${from}" is not in your context.`);
-    backup(file);
-    const next = text.split(from).join(to);
-    writeText(file, next);
+    // only change content lines, never headings or comment/marker lines
+    let count = 0;
+    const touched = [];
+    const lines = text.split('\n').map((l, i) => {
+      if (!l.includes(from) || /^#{1,6}\s/.test(l) || /^\s*<!--/.test(l)) return l;
+      const k = l.split(from).length - 1;
+      count += k;
+      const out = l.split(from).join(to);
+      touched.push({ line: i + 1, before: l.trim(), after: out.trim() });
+      return out;
+    });
+    if (!count) {
+      const inHeading = text.split('\n').some((l) => l.includes(from));
+      throw new UserError(inHeading ? `"${from}" only appears in headings or comments. Edit those with \`tellonce edit\`.` : `"${from}" is not in your context.`);
+    }
+    for (const t of touched) console.log(`  ${c.dim(`line ${t.line}:`)} ${t.after}`);
+    if (flags['dry-run']) {
+      console.log(c.yellow(`Would replace ${count} occurrence(s). Nothing changed.`));
+      return;
+    }
+    saveAndSync(file, lines.join('\n'), flags, 'replace');
     console.log(`${c.green('✓')} Replaced ${count} occurrence(s) of "${from}" with "${to}"`);
-    if (!flags['no-sync']) doSync(next, loadConfig());
   },
 
   remove({ args, flags }) {
@@ -227,17 +335,12 @@ const commands = {
     if (!needle) throw new UserError('Usage: tellonce remove "<text in the line>"');
     const { file, text } = requireContext();
     const lines = text.split('\n');
-    const hits = lines.map((l, i) => [l, i]).filter(([l]) => l.includes(needle) && !/^#\s/.test(l));
+    const hits = lines.map((l, i) => [l, i]).filter(([l]) => l.includes(needle) && !/^#{1,6}\s/.test(l));
     if (!hits.length) throw new UserError(`No line contains "${needle}".`);
-    if (hits.length > 1) {
-      throw new UserError(`${hits.length} lines match. Be more specific:\n${hits.map(([l, i]) => `  line ${i + 1}: ${l.trim()}`).join('\n')}`);
-    }
-    backup(file);
+    if (hits.length > 1) throw new UserError(`${hits.length} lines match. Be more specific:\n${hits.map(([l, i]) => `  line ${i + 1}: ${l.trim()}`).join('\n')}`);
     lines.splice(hits[0][1], 1);
-    const next = lines.join('\n');
-    writeText(file, next);
+    saveAndSync(file, lines.join('\n'), flags, 'remove');
     console.log(`${c.green('−')} Removed: ${hits[0][0].trim()}`);
-    if (!flags['no-sync']) doSync(next, loadConfig());
   },
 
   show({ flags }) {
@@ -250,46 +353,56 @@ const commands = {
     const max = Number(flags.max) || 1500;
     const out = renderShort(text, { max });
     if (flags.copy) {
-      const r = spawnSync('pbcopy', { input: out });
-      if (r.status === 0) {
-        console.log(c.green(`✓ Copied ${out.length} characters. Paste into ChatGPT → Settings → Personalization → Custom instructions.`));
+      if (copyToClipboard(out)) {
+        console.log(c.green(`✓ Copied ${out.length} characters. Paste into ChatGPT → Settings → Personalization → Custom instructions, or Claude.ai → Settings → Profile.`));
         return;
       }
+      console.error(c.yellow('Could not reach the clipboard here. Copy the text below instead:\n'));
     }
     console.log(out);
   },
 
   private({ args, flags }) {
     const sub = args[0] || 'status';
+    const session = typeof flags.session === 'string' ? flags.session : undefined;
+    const opts = { session, all: !!flags.all, hours: Number(flags.hours) || 12 };
     if (sub === 'on') {
-      const r = setPrivate(true, Number(flags.hours) || 12);
-      console.log(`${c.yellow('●')} Private mode on until ${new Date(r.until).toLocaleString()}. Nothing will be saved.`);
+      const r = setPrivate(true, opts);
+      console.log(`${c.yellow('●')} Private mode on ${r.scope === 'all' ? 'everywhere' : 'for this session'} until ${new Date(r.until).toLocaleString()}. Nothing will be saved.`);
     } else if (sub === 'off') {
-      setPrivate(false);
-      console.log(`${c.green('○')} Private mode off. Saving works again (always with your yes).`);
-    } else {
-      const s = privateStatus();
-      console.log(s.on ? `${c.yellow('●')} Private mode on until ${new Date(s.until).toLocaleString()}` : `${c.green('○')} Private mode off`);
-    }
+      const r = setPrivate(false, opts);
+      if (r.on) console.log(`${c.yellow('●')} Still private: it is on everywhere until ${new Date(r.until).toLocaleString()}. Use \`tellonce private off --all\`.`);
+      else console.log(`${c.green('○')} Private mode off. Saving works again (always with your yes).`);
+    } else if (sub === 'status') {
+      const s = privateStatus(session);
+      console.log(s.on ? `${c.yellow('●')} Private mode on ${s.scope === 'all' ? 'everywhere' : 'for this session'} until ${new Date(s.until).toLocaleString()}` : `${c.green('○')} Private mode off`);
+    } else throw new UserError('Usage: tellonce private on|off|status [--session <id>] [--all] [--hours 12]');
   },
 
-  status() {
+  status({ flags }) {
     const file = paths.context();
     const text = readText(file);
-    console.log(`${c.bold('Context')}   ${tildify(file)} ${text == null ? c.red('(missing: run tellonce init)') : ''}`);
     const config = loadConfig();
-    for (const t of config.targets) {
-      const f = expandHome(t.path);
-      const synced = (readText(f) || '').includes('<!-- tellonce:start -->');
-      console.log(`  ${t.enabled ? (synced ? c.green('✓') : c.yellow('·')) : c.dim('×')} ${(TOOLS[t.tool]?.label || t.tool).padEnd(12)} ${tildify(f)} ${c.dim(t.enabled ? (synced ? 'synced' : 'not synced yet') : 'disabled')}`);
+    const targets = config.targets.map((t) => {
+      const f = targetPath(t);
+      return { tool: t.tool, label: TOOLS[t.tool]?.label || t.tool, file: f, enabled: !!t.enabled, synced: (readText(f) || '').includes('<!-- tellonce:start -->') };
+    });
+    const ps = privateStatus(typeof flags.session === 'string' ? flags.session : undefined);
+    const health = text == null ? null : check(text, checkOpts(config));
+    if (flags.json) {
+      console.log(JSON.stringify({ version: VERSION, context: file, exists: text != null, targets, projects: config.projects, private: ps, needsSync: text != null && needsSync(text), health: health && { tokens: health.tokens, lines: health.renderedLines, findings: health.findings } }, null, 2));
+      return;
     }
-    for (const p of config.projects) console.log(`  ${c.green('✓')} ${'Cursor'.padEnd(12)} ${tildify(p)}`);
-    const ps = privateStatus();
-    console.log(`${c.bold('Private')}   ${ps.on ? c.yellow('on') : 'off'}`);
-    if (text != null) {
+    console.log(`${c.bold('Context')}   ${tildify(file)} ${text == null ? c.red('(missing: run tellonce init)') : ''}`);
+    for (const t of targets) {
+      console.log(`  ${t.enabled ? (t.synced ? c.green('✓') : c.yellow('·')) : c.dim('×')} ${t.label.padEnd(12)} ${tildify(t.file)} ${c.dim(t.enabled ? (t.synced ? 'synced' : 'not synced yet') : 'off')}`);
+    }
+    for (const p of config.projects) console.log(`  ${exists(p) ? c.green('✓') : c.yellow('!')} ${'Cursor'.padEnd(12)} ${tildify(p)}${exists(p) ? '' : c.dim(' (folder missing)')}`);
+    console.log(`${c.bold('Private')}   ${ps.on ? c.yellow(`on (${ps.scope === 'all' ? 'everywhere' : 'this session'})`) : 'off'}`);
+    if (health) {
       console.log(`${c.bold('Sync')}      ${needsSync(text) ? c.yellow('changes not synced yet: run tellonce sync') : c.green('up to date')}`);
-      const { findings } = check(text, { maxLines: config.maxLines });
-      const n = (l) => findings.filter((f) => f.level === l).length;
+      const n = (l) => health.findings.filter((f) => f.level === l).length;
+      console.log(`${c.bold('Size')}      ${health.renderedLines} lines, about ${health.tokens} tokens per session`);
       console.log(`${c.bold('Health')}    ${n('error')} to fix, ${n('warn')} warnings, ${n('info')} notes ${c.dim('(tellonce check)')}`);
     }
   },
@@ -302,39 +415,64 @@ const commands = {
       if (!t) throw new UserError(`Unknown tool "${tool}". Choose from: ${config.targets.map((x) => x.tool).join(', ')}`);
       t.enabled = action === 'enable';
       saveConfig(config);
-    }
-    for (const t of config.targets) console.log(`  ${t.enabled ? c.green('on ') : c.dim('off')} ${t.tool.padEnd(8)} ${t.path}`);
+      if (action === 'disable') console.log(c.dim(`Turned off. Its file still has your context; run \`tellonce unsync\` first if you want it removed.`));
+    } else if (action) throw new UserError('Usage: tellonce targets [enable|disable <tool>]');
+    for (const t of config.targets) console.log(`  ${t.enabled ? c.green('on ') : c.dim('off')} ${t.tool.padEnd(8)} ${tildify(targetPath(t))}`);
   },
 
   edit() {
     const { file } = requireContext();
     const editor = process.env.VISUAL || process.env.EDITOR;
-    if (editor) spawnSync(editor, [file], { stdio: 'inherit', shell: true });
-    else spawnSync('open', ['-t', file], { stdio: 'inherit' });
+    let r;
+    if (editor) r = spawnSync(`${editor} "${file}"`, { stdio: 'inherit', shell: true });
+    else if (process.platform === 'darwin') r = spawnSync('open', ['-t', file], { stdio: 'inherit' });
+    else if (process.platform === 'win32') r = spawnSync('notepad', [file], { stdio: 'inherit' });
+    else r = spawnSync('xdg-open', [file], { stdio: 'inherit' });
+    if (!r || r.error || r.status !== 0) console.log(`Open this file in any editor: ${file}`);
   },
 };
+
+function copyToClipboard(text) {
+  const tries =
+    process.platform === 'darwin'
+      ? [['pbcopy', []]]
+      : process.platform === 'win32'
+        ? [['clip', []]]
+        : [['wl-copy', []], ['xclip', ['-selection', 'clipboard']], ['xsel', ['--clipboard', '--input']]];
+  for (const [cmd, a] of tries) {
+    const r = spawnSync(cmd, a, { input: text });
+    if (!r.error && r.status === 0) return true;
+  }
+  return false;
+}
+
+const MUTATING = new Set(['init', 'import', 'sync', 'unsync', 'restore', 'add', 'replace', 'remove', 'targets', 'private']);
 
 export function main(argv) {
   const { args, flags } = parseArgs(argv);
   let cmd = args.shift() || 'help';
-  if (flags.help || flags.h || cmd === '-h') cmd = 'help';
-  if (flags.version || cmd === '-v') cmd = 'version';
-  const fn = commands[cmd];
+  if (flags.help) cmd = 'help';
+  if (flags.version) cmd = 'version';
+  if (cmd === '--version') cmd = 'version';
+  const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : null;
   if (!fn) {
-    console.error(`Unknown command "${cmd}".\n`);
-    console.log(HELP);
+    console.error(c.red(`Unknown command "${cmd}".`) + ` Run ${c.bold('tellonce help')}.`);
     process.exitCode = 2;
     return;
   }
   try {
-    fs.mkdirSync(ocHome(), { recursive: true });
-    fn({ args, flags });
+    fs.mkdirSync(tlHome(), { recursive: true });
+    if (MUTATING.has(cmd)) withLock(() => fn({ args, flags }));
+    else fn({ args, flags });
   } catch (e) {
     if (e instanceof UserError) {
       console.error(c.red(e.message));
       process.exitCode = 1;
-    } else throw e;
+    } else {
+      console.error(c.red(`Unexpected error: ${e.message}`));
+      console.error(c.dim('Nothing was half-written: Tell Once writes files atomically and backs them up first. Run with TELLONCE_DEBUG=1 for details.'));
+      if (process.env.TELLONCE_DEBUG) console.error(e.stack);
+      process.exitCode = 70;
+    }
   }
 }
-
-export { findSection };

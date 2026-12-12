@@ -1,30 +1,50 @@
 // "Off the record" mode: while on, nothing gets saved to the context file.
+// It can cover one Claude Code session (by session id) or everything.
 import fs from 'node:fs';
 import { paths, readJson, writeJson } from './util.js';
 
 const DEFAULT_HOURS = 12;
 
-export function privateStatus() {
-  const p = readJson(paths.privateFlag(), null);
-  if (!p) return { on: false };
-  if (p.until && new Date(p.until) < new Date()) {
+function load() {
+  const p = readJson(paths.privateFlag(), {});
+  const now = Date.now();
+  const live = (u) => u && new Date(u).getTime() > now;
+  const clean = { all: live(p.all) ? p.all : null, sessions: {} };
+  for (const [id, until] of Object.entries(p.sessions || {})) if (live(until)) clean.sessions[id] = until;
+  return clean;
+}
+
+function store(p) {
+  if (!p.all && !Object.keys(p.sessions).length) {
     try {
       fs.unlinkSync(paths.privateFlag());
     } catch {}
-    return { on: false };
+    return;
   }
-  return { on: true, since: p.since, until: p.until };
+  writeJson(paths.privateFlag(), p);
 }
 
-export function setPrivate(on, hours = DEFAULT_HOURS) {
-  if (on) {
-    const now = new Date();
-    const until = new Date(now.getTime() + hours * 3600000);
-    writeJson(paths.privateFlag(), { since: now.toISOString(), until: until.toISOString() });
-    return { on: true, until: until.toISOString() };
-  }
-  try {
-    fs.unlinkSync(paths.privateFlag());
-  } catch {}
+/** @returns {{ on: boolean, scope?: 'all'|'session', until?: string }} */
+export function privateStatus(session = process.env.TELLONCE_SESSION) {
+  const p = load();
+  if (p.all) return { on: true, scope: 'all', until: p.all };
+  if (session && p.sessions[session]) return { on: true, scope: 'session', until: p.sessions[session] };
   return { on: false };
+}
+
+export function setPrivate(on, { session = process.env.TELLONCE_SESSION, hours = DEFAULT_HOURS, all = false } = {}) {
+  const p = load();
+  const until = new Date(Date.now() + hours * 3600000).toISOString();
+  if (on) {
+    if (all || !session) p.all = until;
+    else p.sessions[session] = until;
+    store(p);
+    return { on: true, scope: all || !session ? 'all' : 'session', until };
+  }
+  if (all || !session) {
+    p.all = null;
+    if (all) p.sessions = {};
+  } else delete p.sessions[session];
+  store(p);
+  return privateStatus(session);
 }
