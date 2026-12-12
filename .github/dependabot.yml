@@ -1,0 +1,14 @@
+version: 2
+updates:
+  # dev tools only (typescript, biome, @types/node); the published package has no dependencies
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      dev-tools:
+        patterns: ['*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -94,6 +94,7 @@ The plugin includes the CLI, so you do not need the npm install for Claude Code.
 - the **capture** skill: Claude asks *Save to your context?* (Yes / No / Edit) and saves only on yes
 - `/tellonce:save <fact>`, `/tellonce:private [on|off|status] [all]`, `/tellonce:check`, `/tellonce:sync`, `/tellonce:status`, `/tellonce:undo`
 
+
 ## Commands
 
 ```
@@ -144,4 +145,6 @@ rm -rf ~/.tellonce           # only if you also want your context file and backu
 npm test   # node:test, no dependencies
 ```
 
-Copyright © 2026. All rights reserved. See [LICENSE](LICENSE).
+## License
+
+[MIT](LICENSE) © 2026 Nilesh Anand

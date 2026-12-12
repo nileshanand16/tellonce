@@ -1,11 +1,16 @@
 node_modules/
 .DS_Store
+.env
+.env.*
+!.env.example
 *.tmp-*
 # never commit real context files
 context.md
 !examples/context.md
 *_CONTEXT.md
 CLAUDE.md
+# except the repo's own contributor instructions at the root
+!/CLAUDE.md
 
 # local Claude Code settings, never part of the product
 .claude/

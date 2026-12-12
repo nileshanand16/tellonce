@@ -15,6 +15,10 @@
   ],
   "scripts": {
     "test": "node --test test/core.test.js test/cli.test.js",
+    "typecheck": "tsc -p jsconfig.json",
+    "lint": "biome lint",
+    "format": "biome format --write",
+    "check": "npm run typecheck && npm run lint && npm test",
     "prepublishOnly": "npm test"
   },
   "engines": {
@@ -29,6 +33,11 @@
     "context",
     "ai"
   ],
-  "license": "UNLICENSED",
-  "homepage": "https://tellonce.ai"
+  "license": "MIT",
+  "homepage": "https://tellonce.ai",
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  }
 }
