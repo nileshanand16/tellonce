@@ -1,73 +1,78 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import crypto from 'node:crypto';
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import crypto from "node:crypto";
 
 export class UserError extends Error {}
 
 export function homeDir() {
-  return process.env.TELLONCE_USER_HOME || os.homedir();
+	return process.env.TELLONCE_USER_HOME || os.homedir();
 }
 
 /** Folder that holds context.md, config.json, state and backups. */
 export function tlHome() {
-  return process.env.TELLONCE_HOME || path.join(homeDir(), '.tellonce');
+	return process.env.TELLONCE_HOME || path.join(homeDir(), ".tellonce");
 }
 
 export const paths = {
-  context: () => path.join(tlHome(), 'context.md'),
-  config: () => path.join(tlHome(), 'config.json'),
-  state: () => path.join(tlHome(), 'state.json'),
-  privateFlag: () => path.join(tlHome(), 'private.json'),
-  lock: () => path.join(tlHome(), '.lock'),
-  backups: () => path.join(tlHome(), 'backups'),
-  originals: () => path.join(tlHome(), 'originals'),
-  backupIndex: () => path.join(tlHome(), 'backups', 'index.json'),
+	context: () => path.join(tlHome(), "context.md"),
+	config: () => path.join(tlHome(), "config.json"),
+	state: () => path.join(tlHome(), "state.json"),
+	privateFlag: () => path.join(tlHome(), "private.json"),
+	lock: () => path.join(tlHome(), ".lock"),
+	backups: () => path.join(tlHome(), "backups"),
+	originals: () => path.join(tlHome(), "originals"),
+	backupIndex: () => path.join(tlHome(), "backups", "index.json"),
 };
 
 export function expandHome(p) {
-  if (!p) return p;
-  if (p === '~') return homeDir();
-  if (p.startsWith('~/') || p.startsWith('~\\')) return path.join(homeDir(), p.slice(2));
-  return p;
+	if (!p) return p;
+	if (p === "~") return homeDir();
+	if (p.startsWith("~/") || p.startsWith("~\\"))
+		return path.join(homeDir(), p.slice(2));
+	return p;
 }
 
 export function tildify(p) {
-  const h = homeDir();
-  return p === h ? '~' : p.startsWith(h + path.sep) ? '~' + p.slice(h.length) : p;
+	const h = homeDir();
+	return p === h
+		? "~"
+		: p.startsWith(h + path.sep)
+			? "~" + p.slice(h.length)
+			: p;
 }
 
 export function exists(p) {
-  try {
-    fs.accessSync(p);
-    return true;
-  } catch {
-    return false;
-  }
+	try {
+		fs.accessSync(p);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 export function readText(p, fallback = null) {
-  try {
-    return fs.readFileSync(p, 'utf8');
-  } catch (e) {
-    if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return fallback;
-    throw new UserError(`Cannot read ${tildify(p)}: ${e.code || e.message}`);
-  }
+	try {
+		return fs.readFileSync(p, "utf8");
+	} catch (e) {
+		if (e.code === "ENOENT" || e.code === "ENOTDIR") return fallback;
+		throw new UserError(`Cannot read ${tildify(p)}: ${e.code || e.message}`);
+	}
 }
 
 /** Follow symlinks so a linked file (e.g. CLAUDE.md in a dotfiles repo) is updated in place. */
 export function realTarget(p) {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    // dangling or missing: follow one level of link if it is a link
-    try {
-      const l = fs.readlinkSync(p);
-      return path.resolve(path.dirname(p), l);
-    } catch {
-      return p;
-    }
-  }
+	try {
+		return fs.realpathSync(p);
+	} catch {
+		// dangling or missing: follow one level of link if it is a link
+		try {
+			const l = fs.readlinkSync(p);
+			return path.resolve(path.dirname(p), l);
+		} catch {
+			return p;
+		}
+	}
 }
 
 /**
@@ -75,112 +80,126 @@ export function realTarget(p) {
  * file mode, refuses read-only files. `secure` creates new files readable only by you.
  */
 export function writeText(p, text, { secure = false } = {}) {
-  const target = realTarget(p);
-  if (path.resolve(p).startsWith(path.resolve(tlHome()) + path.sep)) secure = true;
-  fs.mkdirSync(path.dirname(target), { recursive: true, ...(secure ? { mode: 0o700 } : {}) });
-  let mode = secure ? 0o600 : undefined;
-  try {
-    mode = fs.statSync(target).mode & 0o7777;
-    fs.accessSync(target, fs.constants.W_OK);
-  } catch (e) {
-    if (e.code === 'EACCES' || e.code === 'EPERM') throw new UserError(`${tildify(p)} is read-only, so Tell Once left it alone.`);
-  }
-  if (mode !== undefined && !(mode & 0o200)) throw new UserError(`${tildify(p)} is read-only, so Tell Once left it alone.`);
-  const tmp = `${target}.tellonce-${process.pid}-${crypto.randomBytes(3).toString('hex')}.tmp`;
-  try {
-    fs.writeFileSync(tmp, text, mode !== undefined ? { mode } : undefined);
-    if (mode !== undefined) fs.chmodSync(tmp, mode); // umask can strip bits on create
-    fs.renameSync(tmp, target);
-  } catch (e) {
-    try {
-      fs.unlinkSync(tmp);
-    } catch {}
-    throw new UserError(`Cannot write ${tildify(p)}: ${e.code || e.message}`);
-  }
+	const target = realTarget(p);
+	if (path.resolve(p).startsWith(path.resolve(tlHome()) + path.sep))
+		secure = true;
+	fs.mkdirSync(path.dirname(target), {
+		recursive: true,
+		...(secure ? { mode: 0o700 } : {}),
+	});
+	let mode = secure ? 0o600 : undefined;
+	try {
+		mode = fs.statSync(target).mode & 0o7777;
+		fs.accessSync(target, fs.constants.W_OK);
+	} catch (e) {
+		if (e.code === "EACCES" || e.code === "EPERM")
+			throw new UserError(
+				`${tildify(p)} is read-only, so Tell Once left it alone.`,
+			);
+	}
+	if (mode !== undefined && !(mode & 0o200))
+		throw new UserError(
+			`${tildify(p)} is read-only, so Tell Once left it alone.`,
+		);
+	const tmp = `${target}.tellonce-${process.pid}-${crypto.randomBytes(3).toString("hex")}.tmp`;
+	try {
+		fs.writeFileSync(tmp, text, mode !== undefined ? { mode } : undefined);
+		if (mode !== undefined) fs.chmodSync(tmp, mode); // umask can strip bits on create
+		fs.renameSync(tmp, target);
+	} catch (e) {
+		try {
+			fs.unlinkSync(tmp);
+		} catch {}
+		throw new UserError(`Cannot write ${tildify(p)}: ${e.code || e.message}`);
+	}
 }
 
 /** True when two paths point at the same file (case-insensitive on Windows and macOS default volumes is not assumed). */
 export function samePath(a, b) {
-  const ra = realTarget(path.resolve(a));
-  const rb = realTarget(path.resolve(b));
-  return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+	const ra = realTarget(path.resolve(a));
+	const rb = realTarget(path.resolve(b));
+	return process.platform === "win32"
+		? ra.toLowerCase() === rb.toLowerCase()
+		: ra === rb;
 }
 
 /** Read all of stdin synchronously; retries when a pipe is not ready yet (EAGAIN). */
 export function readStdin({ timeoutMs = 0 } = {}) {
-  const chunks = [];
-  const buf = Buffer.alloc(65536);
-  const deadline = timeoutMs ? Date.now() + timeoutMs : 0;
-  for (;;) {
-    let n;
-    try {
-      n = fs.readSync(0, buf, 0, buf.length, null);
-    } catch (e) {
-      if (e.code === 'EAGAIN') {
-        if (deadline && Date.now() > deadline) break;
-        sleep(10);
-        continue;
-      }
-      if (e.code === 'EOF') break;
-      throw e;
-    }
-    if (n === 0) break;
-    chunks.push(Buffer.from(buf.subarray(0, n)));
-  }
-  return Buffer.concat(chunks).toString('utf8');
+	const chunks = [];
+	const buf = Buffer.alloc(65536);
+	const deadline = timeoutMs ? Date.now() + timeoutMs : 0;
+	for (;;) {
+		let n;
+		try {
+			n = fs.readSync(0, buf, 0, buf.length, null);
+		} catch (e) {
+			if (e.code === "EAGAIN") {
+				if (deadline && Date.now() > deadline) break;
+				sleep(10);
+				continue;
+			}
+			if (e.code === "EOF") break;
+			throw e;
+		}
+		if (n === 0) break;
+		chunks.push(Buffer.from(buf.subarray(0, n)));
+	}
+	return Buffer.concat(chunks).toString("utf8");
 }
 
 export function readJson(p, fallback) {
-  const t = readText(p);
-  if (t == null || !t.trim()) return fallback;
-  try {
-    return JSON.parse(t);
-  } catch {
-    throw new UserError(`${tildify(p)} is not valid JSON. Fix it by hand or delete it.`);
-  }
+	const t = readText(p);
+	if (t == null || !t.trim()) return fallback;
+	try {
+		return JSON.parse(t);
+	} catch {
+		throw new UserError(
+			`${tildify(p)} is not valid JSON. Fix it by hand or delete it.`,
+		);
+	}
 }
 
 export function writeJson(p, data) {
-  writeText(p, JSON.stringify(data, null, 2) + '\n', { secure: true });
+	writeText(p, JSON.stringify(data, null, 2) + "\n", { secure: true });
 }
 
 export function hash(text) {
-  return crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
+	return crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
 /** Rough token estimate (about 4 characters per token for English text). */
 export function estimateTokens(text) {
-  return Math.ceil(text.length / 4);
+	return Math.ceil(text.length / 4);
 }
 
 /** "Today" as a Date at local midnight. TELLONCE_TODAY=YYYY-MM-DD overrides it (tests). */
 export function today() {
-  const o = process.env.TELLONCE_TODAY;
-  if (o && /^\d{4}-\d{2}-\d{2}$/.test(o)) {
-    const [y, m, d] = o.split('-').map(Number);
-    return new Date(y, m - 1, d);
-  }
-  const n = new Date();
-  return new Date(n.getFullYear(), n.getMonth(), n.getDate());
+	const o = process.env.TELLONCE_TODAY;
+	if (o && /^\d{4}-\d{2}-\d{2}$/.test(o)) {
+		const [y, m, d] = o.split("-").map(Number);
+		return new Date(y, m - 1, d);
+	}
+	const n = new Date();
+	return new Date(n.getFullYear(), n.getMonth(), n.getDate());
 }
 
 export function isoDate(d) {
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+	const p = (n) => String(n).padStart(2, "0");
+	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
 function sleep(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function alive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return e.code === 'EPERM'; // exists but belongs to someone else
-  }
+	if (!Number.isInteger(pid) || pid <= 0) return false;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (e) {
+		return e.code === "EPERM"; // exists but belongs to someone else
+	}
 }
 
 /**
@@ -189,55 +208,58 @@ function alive(pid) {
  * is gone (or it is over 10 minutes old), and only our own lock is ever released.
  */
 export function withLock(fn) {
-  const lock = paths.lock();
-  fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 });
-  const me = `${process.pid}:${crypto.randomBytes(4).toString('hex')}`;
-  const deadline = Date.now() + 15000;
-  // Windows: a lock that is being deleted cannot be opened for a moment (EPERM/EBUSY).
-  // Every retry therefore pauses and counts against the deadline; never spin.
-  const BUSY = new Set(['EEXIST', 'EPERM', 'EBUSY', 'EACCES']);
-  for (;;) {
-    try {
-      fs.writeFileSync(lock, me, { flag: 'wx', mode: 0o600 });
-      break;
-    } catch (e) {
-      if (!BUSY.has(e.code)) throw e;
-    }
-    let holder = null;
-    let age = 0;
-    try {
-      holder = fs.readFileSync(lock, 'utf8');
-      age = Date.now() - fs.statSync(lock).mtimeMs;
-    } catch {
-      holder = null; // being released or busy: just wait and retry
-    }
-    if (holder !== null) {
-      const pid = parseInt(holder.split(':')[0], 10);
-      if ((holder && !alive(pid)) || age > 600000) {
-        // move the stale lock aside; only one waiter wins the rename
-        const aside = `${lock}.stale-${me.replace(':', '-')}`;
-        try {
-          fs.renameSync(lock, aside);
-          if (fs.readFileSync(aside, 'utf8') !== holder) {
-            // we grabbed a fresh lock someone just took: put it back
-            try {
-              fs.linkSync(aside, lock);
-            } catch {}
-          }
-          fs.unlinkSync(aside);
-        } catch {}
-      }
-    }
-    if (Date.now() > deadline) throw new UserError(`Another tellonce command is running (lock: ${tildify(lock)}). Try again in a moment.`);
-    sleep(20 + Math.floor(Math.random() * 40));
-  }
-  try {
-    return fn();
-  } finally {
-    try {
-      if (fs.readFileSync(lock, 'utf8') === me) fs.unlinkSync(lock);
-    } catch {}
-  }
+	const lock = paths.lock();
+	fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 });
+	const me = `${process.pid}:${crypto.randomBytes(4).toString("hex")}`;
+	const deadline = Date.now() + 15000;
+	// Windows: a lock that is being deleted cannot be opened for a moment (EPERM/EBUSY).
+	// Every retry therefore pauses and counts against the deadline; never spin.
+	const BUSY = new Set(["EEXIST", "EPERM", "EBUSY", "EACCES"]);
+	for (;;) {
+		try {
+			fs.writeFileSync(lock, me, { flag: "wx", mode: 0o600 });
+			break;
+		} catch (e) {
+			if (!BUSY.has(e.code)) throw e;
+		}
+		let holder = null;
+		let age = 0;
+		try {
+			holder = fs.readFileSync(lock, "utf8");
+			age = Date.now() - fs.statSync(lock).mtimeMs;
+		} catch {
+			holder = null; // being released or busy: just wait and retry
+		}
+		if (holder !== null) {
+			const pid = parseInt(holder.split(":")[0], 10);
+			if ((holder && !alive(pid)) || age > 600000) {
+				// move the stale lock aside; only one waiter wins the rename
+				const aside = `${lock}.stale-${me.replace(":", "-")}`;
+				try {
+					fs.renameSync(lock, aside);
+					if (fs.readFileSync(aside, "utf8") !== holder) {
+						// we grabbed a fresh lock someone just took: put it back
+						try {
+							fs.linkSync(aside, lock);
+						} catch {}
+					}
+					fs.unlinkSync(aside);
+				} catch {}
+			}
+		}
+		if (Date.now() > deadline)
+			throw new UserError(
+				`Another tellonce command is running (lock: ${tildify(lock)}). Try again in a moment.`,
+			);
+		sleep(20 + Math.floor(Math.random() * 40));
+	}
+	try {
+		return fn();
+	} finally {
+		try {
+			if (fs.readFileSync(lock, "utf8") === me) fs.unlinkSync(lock);
+		} catch {}
+	}
 }
 
 /* ---------- backups ---------- */
@@ -245,16 +267,16 @@ export function withLock(fn) {
 const KEEP_PER_FILE = 20;
 
 export function newOpId(kind) {
-  return `${new Date().toISOString()}#${kind}#${crypto.randomBytes(3).toString('hex')}`;
+	return `${new Date().toISOString()}#${kind}#${crypto.randomBytes(3).toString("hex")}`;
 }
 
 /** The short id people type: the last part of an op id. */
 export function shortId(op) {
-  return op.split('#')[2] || op;
+	return op.split("#")[2] || op;
 }
 
 export function backupIndex() {
-  return readJson(paths.backupIndex(), []);
+	return readJson(paths.backupIndex(), []);
 }
 
 /**
@@ -262,31 +284,37 @@ export function backupIndex() {
  * `existed: false` entries record that the file did not exist, so restore deletes it.
  */
 export function backup(file, op) {
-  const target = realTarget(file);
-  const index = backupIndex();
-  const entry = { op, file: target, time: new Date().toISOString(), existed: exists(target), backup: null };
-  if (entry.existed) {
-    const name = `${Date.now()}-${crypto.randomBytes(3).toString('hex')}-${path.basename(target)}`;
-    const dest = path.join(paths.backups(), name);
-    fs.mkdirSync(paths.backups(), { recursive: true, mode: 0o700 });
-    fs.copyFileSync(target, dest);
-    fs.chmodSync(dest, 0o600);
-    entry.backup = dest;
-  }
-  index.push(entry);
-  // prune old backups per file
-  const byFile = index.filter((e) => e.file === target);
-  const drop = byFile.slice(0, Math.max(0, byFile.length - KEEP_PER_FILE));
-  for (const d of drop) {
-    if (d.backup) {
-      try {
-        fs.unlinkSync(d.backup);
-      } catch {}
-    }
-  }
-  const kept = index.filter((e) => !drop.includes(e));
-  writeJson(paths.backupIndex(), kept);
-  return entry;
+	const target = realTarget(file);
+	const index = backupIndex();
+	const entry = {
+		op,
+		file: target,
+		time: new Date().toISOString(),
+		existed: exists(target),
+		backup: null,
+	};
+	if (entry.existed) {
+		const name = `${Date.now()}-${crypto.randomBytes(3).toString("hex")}-${path.basename(target)}`;
+		const dest = path.join(paths.backups(), name);
+		fs.mkdirSync(paths.backups(), { recursive: true, mode: 0o700 });
+		fs.copyFileSync(target, dest);
+		fs.chmodSync(dest, 0o600);
+		entry.backup = dest;
+	}
+	index.push(entry);
+	// prune old backups per file
+	const byFile = index.filter((e) => e.file === target);
+	const drop = byFile.slice(0, Math.max(0, byFile.length - KEEP_PER_FILE));
+	for (const d of drop) {
+		if (d.backup) {
+			try {
+				fs.unlinkSync(d.backup);
+			} catch {}
+		}
+	}
+	const kept = index.filter((e) => !drop.includes(e));
+	writeJson(paths.backupIndex(), kept);
+	return entry;
 }
 
 /**
@@ -294,11 +322,14 @@ export function backup(file, op) {
  * Stored apart from backups, so pruning can never delete it.
  */
 export function saveOriginal(file) {
-  const target = realTarget(file);
-  if (!exists(target)) return null;
-  fs.mkdirSync(paths.originals(), { recursive: true, mode: 0o700 });
-  const dest = path.join(paths.originals(), `${Date.now()}-${crypto.randomBytes(3).toString('hex')}-${path.basename(target)}`);
-  fs.copyFileSync(target, dest);
-  fs.chmodSync(dest, 0o600);
-  return dest;
+	const target = realTarget(file);
+	if (!exists(target)) return null;
+	fs.mkdirSync(paths.originals(), { recursive: true, mode: 0o700 });
+	const dest = path.join(
+		paths.originals(),
+		`${Date.now()}-${crypto.randomBytes(3).toString("hex")}-${path.basename(target)}`,
+	);
+	fs.copyFileSync(target, dest);
+	fs.chmodSync(dest, 0o600);
+	return dest;
 }

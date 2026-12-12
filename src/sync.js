@@ -1,65 +1,82 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { render } from './render.js';
-import { TOOLS, PROJECT_TOOLS, targetPath } from './config.js';
-import { readText, writeText, backup, exists, hash, paths, readJson, writeJson, realTarget, UserError, tildify, saveOriginal, samePath } from './util.js';
+import fs from "node:fs";
+import path from "node:path";
+import { render } from "./render.js";
+import { TOOLS, PROJECT_TOOLS, targetPath } from "./config.js";
+import {
+	readText,
+	writeText,
+	backup,
+	exists,
+	hash,
+	paths,
+	readJson,
+	writeJson,
+	realTarget,
+	UserError,
+	tildify,
+	saveOriginal,
+	samePath,
+} from "./util.js";
 
-export const START = '<!-- tellonce:start -->';
-export const END = '<!-- tellonce:end -->';
-const NOTE = '<!-- Managed by Tell Once. Edit ~/.tellonce/context.md and run `tellonce sync`. Changes made here are overwritten. -->';
-const CURSOR_FRONT = '---\ndescription: Personal context from Tell Once (who I am, my rules, projects, decisions)\nalwaysApply: true\n---\n';
+export const START = "<!-- tellonce:start -->";
+export const END = "<!-- tellonce:end -->";
+const NOTE =
+	"<!-- Managed by Tell Once. Edit ~/.tellonce/context.md and run `tellonce sync`. Changes made here are overwritten. -->";
+const CURSOR_FRONT =
+	"---\ndescription: Personal context from Tell Once (who I am, my rules, projects, decisions)\nalwaysApply: true\n---\n";
 
 export function block(body) {
-  return `${START}\n${NOTE}\n\n${body.trim()}\n\n${END}`;
+	return `${START}\n${NOTE}\n\n${body.trim()}\n\n${END}`;
 }
 
 function count(hay, needle) {
-  return hay.split(needle).length - 1;
+	return hay.split(needle).length - 1;
 }
 
 /** Throws if a file has a damaged or repeated Tell Once block; never guesses. */
-export function assertMarkers(text, file = 'file') {
-  const s = count(text, START);
-  const e = count(text, END);
-  if (s === 0 && e === 0) return false;
-  if (s === 1 && e === 1 && text.indexOf(START) < text.indexOf(END)) return true;
-  throw new UserError(
-    `${tildify(file)} has a damaged Tell Once block (${s} start and ${e} end markers). Nothing was changed. ` +
-      `Fix it by hand: keep one "${START}" ... "${END}" pair, or delete both lines and the text between them.`
-  );
+export function assertMarkers(text, file = "file") {
+	const s = count(text, START);
+	const e = count(text, END);
+	if (s === 0 && e === 0) return false;
+	if (s === 1 && e === 1 && text.indexOf(START) < text.indexOf(END))
+		return true;
+	throw new UserError(
+		`${tildify(file)} has a damaged Tell Once block (${s} start and ${e} end markers). Nothing was changed. ` +
+			`Fix it by hand: keep one "${START}" ... "${END}" pair, or delete both lines and the text between them.`,
+	);
 }
 
 /** Insert or replace the managed block in an existing file's text. */
 export function upsertBlock(existing, body, file) {
-  const eol = existing && existing.includes('\r\n') ? '\r\n' : '\n';
-  const b = block(body).replace(/\n/g, eol);
-  if (existing == null || !existing.trim()) return b + eol;
-  if (assertMarkers(existing, file)) {
-    const s = existing.indexOf(START);
-    const e = existing.indexOf(END) + END.length;
-    return existing.slice(0, s) + b + existing.slice(e);
-  }
-  // new block goes first; the user's own content stays below it
-  return `${b}${eol}${eol}${existing.replace(/^(\r?\n)+/, '')}`;
+	const eol = existing && existing.includes("\r\n") ? "\r\n" : "\n";
+	const b = block(body).replace(/\n/g, eol);
+	if (existing == null || !existing.trim()) return b + eol;
+	if (assertMarkers(existing, file)) {
+		const s = existing.indexOf(START);
+		const e = existing.indexOf(END) + END.length;
+		return existing.slice(0, s) + b + existing.slice(e);
+	}
+	// new block goes first; the user's own content stays below it
+	return `${b}${eol}${eol}${existing.replace(/^(\r?\n)+/, "")}`;
 }
 
 export function removeBlock(existing, file) {
-  if (!assertMarkers(existing, file)) return existing;
-  const s = existing.indexOf(START);
-  const e = existing.indexOf(END) + END.length;
-  return (existing.slice(0, s) + existing.slice(e)).replace(/^(\r?\n)+/, '');
+	if (!assertMarkers(existing, file)) return existing;
+	const s = existing.indexOf(START);
+	const e = existing.indexOf(END) + END.length;
+	return (existing.slice(0, s) + existing.slice(e)).replace(/^(\r?\n)+/, "");
 }
 
 function cursorFile(body) {
-  return `${CURSOR_FRONT}\n${block(body)}\n`;
+	return `${CURSOR_FRONT}\n${block(body)}\n`;
 }
 
 function isLink(p) {
-  try {
-    return fs.lstatSync(p).isSymbolicLink();
-  } catch {
-    return false;
-  }
+	try {
+		return fs.lstatSync(p).isSymbolicLink();
+	} catch {
+		return false;
+	}
 }
 
 /**
@@ -68,33 +85,33 @@ function isLink(p) {
  * at any file on the machine.
  */
 function linkOnPath(dir, rel) {
-  let cur = dir;
-  for (const part of rel.split('/')) {
-    cur = path.join(cur, part);
-    if (isLink(cur)) return cur;
-  }
-  return null;
+	let cur = dir;
+	for (const part of rel.split("/")) {
+		cur = path.join(cur, part);
+		if (isLink(cur)) return cur;
+	}
+	return null;
 }
 
 /** Keep a project-level file out of git without touching the shared .gitignore. */
 function gitExclude(projectDir, rel, add = true) {
-  const gitDir = path.join(projectDir, '.git');
-  try {
-    if (isLink(gitDir) || !fs.statSync(gitDir).isDirectory()) return false; // worktree/submodule: .git is a file
-  } catch {
-    return false;
-  }
-  if (linkOnPath(projectDir, '.git/info/exclude')) return false;
-  const ex = path.join(gitDir, 'info', 'exclude');
-  const cur = readText(ex, '');
-  const lines = cur.split(/\r?\n/);
-  if (add) {
-    if (lines.includes(rel)) return true;
-    writeText(ex, cur + (cur && !cur.endsWith('\n') ? '\n' : '') + rel + '\n');
-  } else if (lines.includes(rel)) {
-    writeText(ex, lines.filter((l) => l !== rel).join('\n'));
-  }
-  return true;
+	const gitDir = path.join(projectDir, ".git");
+	try {
+		if (isLink(gitDir) || !fs.statSync(gitDir).isDirectory()) return false; // worktree/submodule: .git is a file
+	} catch {
+		return false;
+	}
+	if (linkOnPath(projectDir, ".git/info/exclude")) return false;
+	const ex = path.join(gitDir, "info", "exclude");
+	const cur = readText(ex, "");
+	const lines = cur.split(/\r?\n/);
+	if (add) {
+		if (lines.includes(rel)) return true;
+		writeText(ex, cur + (cur && !cur.endsWith("\n") ? "\n" : "") + rel + "\n");
+	} else if (lines.includes(rel)) {
+		writeText(ex, lines.filter((l) => l !== rel).join("\n"));
+	}
+	return true;
 }
 
 /*
@@ -104,14 +121,16 @@ function gitExclude(projectDir, rel, add = true) {
  * Saved after every single write, so a failure half way never loses track.
  */
 function loadState() {
-  const s = readJson(paths.state(), {});
-  s.originals = s.originals || {};
-  s.replaced = s.replaced || {};
-  return s;
+	const s = readJson(paths.state(), {});
+	s.originals = s.originals || {};
+	s.replaced = s.replaced || {};
+	return s;
 }
 
 function importEntry(config, file) {
-  return (config.imported || []).find((e) => e && typeof e === 'object' && samePath(e.file, file));
+	return (config.imported || []).find(
+		(e) => e && typeof e === "object" && samePath(e.file, file),
+	);
 }
 
 /**
@@ -119,88 +138,134 @@ function importEntry(config, file) {
  * the file has been replaced); the caller saves the config.
  * @returns {{ results: Array<{tool,label,file,status,error?}>, redactions, lines, text, configChanged }}
  */
-export function sync(source, config, { dryRun = false, projectDirs = [], op = 'sync' } = {}) {
-  const { text: body, redactions, lines } = render(source);
-  const results = [];
-  const state = loadState();
-  let configChanged = false;
+export function sync(
+	source,
+	config,
+	{ dryRun = false, projectDirs = [], op = "sync" } = {},
+) {
+	const { text: body, redactions, lines } = render(source);
+	const results = [];
+	const state = loadState();
+	let configChanged = false;
 
-  const write = (file, after) => {
-    const real = realTarget(file);
-    backup(file, op);
-    if (!(real in state.originals)) {
-      state.originals[real] = saveOriginal(file);
-      writeJson(paths.state(), state);
-    }
-    writeText(file, after);
-  };
+	const write = (file, after) => {
+		const real = realTarget(file);
+		backup(file, op);
+		if (!(real in state.originals)) {
+			state.originals[real] = saveOriginal(file);
+			writeJson(paths.state(), state);
+		}
+		writeText(file, after);
+	};
 
-  for (const t of config.targets.filter((x) => x.enabled)) {
-    const file = targetPath(t);
-    const label = TOOLS[t.tool]?.label || t.tool;
-    try {
-      const before = readText(file);
-      const hasBlock = before != null && assertMarkers(before, file);
-      // A file whose content was imported into context.md is replaced on its first sync
-      // (the original is kept), so the AI does not read everything twice. Only if the file
-      // is still exactly what was imported: anything added since then is kept.
-      const entry = importEntry(config, file);
-      const replace = !!entry && before != null && !hasBlock && hash(before) === entry.hash;
-      const after = replace ? block(body) + '\n' : upsertBlock(before, body, file);
-      const status = before == null ? 'created' : replace ? 'replaced (it was imported; original kept for unsync)' : !hasBlock && before.trim() ? 'added (your existing text kept below)' : 'updated';
-      if (entry && !dryRun && (replace || hasBlock || hash(before ?? '') !== entry.hash)) {
-        config.imported = config.imported.filter((e) => e !== entry); // used up, never replace again
-        configChanged = true;
-      }
-      if (before === after) {
-        results.push({ tool: t.tool, label, file, status: 'unchanged' });
-        continue;
-      }
-      if (!dryRun) {
-        write(file, after);
-        if (replace) state.replaced[realTarget(file)] = true;
-        writeJson(paths.state(), state);
-      }
-      results.push({ tool: t.tool, label, file, status });
-    } catch (e) {
-      if (!(e instanceof UserError)) throw e;
-      results.push({ tool: t.tool, label, file, status: 'skipped', error: e.message });
-    }
-  }
+	for (const t of config.targets.filter((x) => x.enabled)) {
+		const file = targetPath(t);
+		const label = TOOLS[t.tool]?.label || t.tool;
+		try {
+			const before = readText(file);
+			const hasBlock = before != null && assertMarkers(before, file);
+			// A file whose content was imported into context.md is replaced on its first sync
+			// (the original is kept), so the AI does not read everything twice. Only if the file
+			// is still exactly what was imported: anything added since then is kept.
+			const entry = importEntry(config, file);
+			const replace =
+				!!entry && before != null && !hasBlock && hash(before) === entry.hash;
+			const after = replace
+				? block(body) + "\n"
+				: upsertBlock(before, body, file);
+			const status =
+				before == null
+					? "created"
+					: replace
+						? "replaced (it was imported; original kept for unsync)"
+						: !hasBlock && before.trim()
+							? "added (your existing text kept below)"
+							: "updated";
+			if (
+				entry &&
+				!dryRun &&
+				(replace || hasBlock || hash(before ?? "") !== entry.hash)
+			) {
+				config.imported = config.imported.filter((e) => e !== entry); // used up, never replace again
+				configChanged = true;
+			}
+			if (before === after) {
+				results.push({ tool: t.tool, label, file, status: "unchanged" });
+				continue;
+			}
+			if (!dryRun) {
+				write(file, after);
+				if (replace) state.replaced[realTarget(file)] = true;
+				writeJson(paths.state(), state);
+			}
+			results.push({ tool: t.tool, label, file, status });
+		} catch (e) {
+			if (!(e instanceof UserError)) throw e;
+			results.push({
+				tool: t.tool,
+				label,
+				file,
+				status: "skipped",
+				error: e.message,
+			});
+		}
+	}
 
-  for (const dir of projectDirs) {
-    for (const [tool, t] of Object.entries(PROJECT_TOOLS)) {
-      const file = path.join(dir, t.file);
-      const label = `${t.label} (${path.basename(dir)})`;
-      try {
-        const link = linkOnPath(dir, t.file);
-        if (link) throw new UserError(`${tildify(link)} is a symlink. Tell Once does not write through links in project folders.`);
-        const before = readText(file);
-        if (before != null && !before.includes(START)) throw new UserError(`${tildify(file)} exists and was not made by Tell Once. Nothing was changed.`);
-        const after = before != null && assertMarkers(before, file) ? upsertBlock(before, body, file) : cursorFile(body);
-        if (before === after) {
-          results.push({ tool, label, file, status: 'unchanged' });
-          continue;
-        }
-        if (!dryRun) {
-          write(file, after);
-          gitExclude(dir, t.file, true);
-          writeJson(paths.state(), state);
-        }
-        results.push({ tool, label, file, status: before == null ? 'created' : 'updated' });
-      } catch (e) {
-        if (!(e instanceof UserError)) throw e;
-        results.push({ tool, label, file, status: 'skipped', error: e.message });
-      }
-    }
-  }
+	for (const dir of projectDirs) {
+		for (const [tool, t] of Object.entries(PROJECT_TOOLS)) {
+			const file = path.join(dir, t.file);
+			const label = `${t.label} (${path.basename(dir)})`;
+			try {
+				const link = linkOnPath(dir, t.file);
+				if (link)
+					throw new UserError(
+						`${tildify(link)} is a symlink. Tell Once does not write through links in project folders.`,
+					);
+				const before = readText(file);
+				if (before != null && !before.includes(START))
+					throw new UserError(
+						`${tildify(file)} exists and was not made by Tell Once. Nothing was changed.`,
+					);
+				const after =
+					before != null && assertMarkers(before, file)
+						? upsertBlock(before, body, file)
+						: cursorFile(body);
+				if (before === after) {
+					results.push({ tool, label, file, status: "unchanged" });
+					continue;
+				}
+				if (!dryRun) {
+					write(file, after);
+					gitExclude(dir, t.file, true);
+					writeJson(paths.state(), state);
+				}
+				results.push({
+					tool,
+					label,
+					file,
+					status: before == null ? "created" : "updated",
+				});
+			} catch (e) {
+				if (!(e instanceof UserError)) throw e;
+				results.push({
+					tool,
+					label,
+					file,
+					status: "skipped",
+					error: e.message,
+				});
+			}
+		}
+	}
 
-  if (!dryRun) {
-    state.lastSync = new Date().toISOString();
-    state.lastSyncHash = results.some((r) => r.status === 'skipped') ? null : hash(source);
-    writeJson(paths.state(), state);
-  }
-  return { results, redactions, lines, text: body, configChanged };
+	if (!dryRun) {
+		state.lastSync = new Date().toISOString();
+		state.lastSyncHash = results.some((r) => r.status === "skipped")
+			? null
+			: hash(source);
+		writeJson(paths.state(), state);
+	}
+	return { results, redactions, lines, text: body, configChanged };
 }
 
 /**
@@ -208,69 +273,94 @@ export function sync(source, config, { dryRun = false, projectDirs = [], op = 's
  * were replaced on import, delete files Tell Once created. Never writes an empty
  * file over content it cannot account for.
  */
-export function unsync(config, { dryRun = false, op = 'unsync' } = {}) {
-  const state = loadState();
-  const results = [];
-  const files = config.targets.map((t) => ({ file: targetPath(t), label: TOOLS[t.tool]?.label || t.tool }));
-  for (const dir of config.projects) {
-    for (const t of Object.values(PROJECT_TOOLS)) files.push({ file: path.join(dir, t.file), label: `${t.label} (${path.basename(dir)})`, project: dir, rel: t.file });
-  }
-  for (const f of files) {
-    try {
-      if (f.project && linkOnPath(f.project, f.rel)) continue; // never follow links in project folders
-      const before = readText(f.file);
-      if (before == null || !before.includes(START)) continue;
-      const real = realTarget(f.file);
-      const after = removeBlock(before, f.file);
-      const original = state.originals[real];
-      let status;
-      let next = after;
-      let del = false;
+export function unsync(config, { dryRun = false, op = "unsync" } = {}) {
+	const state = loadState();
+	const results = [];
+	const files = config.targets.map((t) => ({
+		file: targetPath(t),
+		label: TOOLS[t.tool]?.label || t.tool,
+	}));
+	for (const dir of config.projects) {
+		for (const t of Object.values(PROJECT_TOOLS))
+			files.push({
+				file: path.join(dir, t.file),
+				label: `${t.label} (${path.basename(dir)})`,
+				project: dir,
+				rel: t.file,
+			});
+	}
+	for (const f of files) {
+		try {
+			if (f.project && linkOnPath(f.project, f.rel)) continue; // never follow links in project folders
+			const before = readText(f.file);
+			if (before == null || !before.includes(START)) continue;
+			const real = realTarget(f.file);
+			const after = removeBlock(before, f.file);
+			const original = state.originals[real];
+			let status;
+			let next = after;
+			let del = false;
 
-      if (f.project) {
-        const rest = after.replace(/\r\n/g, '\n').replace(CURSOR_FRONT, '').trim();
-        if (!rest) {
-          del = true;
-          status = 'deleted (Tell Once made it)';
-        } else status = 'block removed, your own text kept';
-      } else if (state.replaced[real] && !after.trim()) {
-        if (!original || !exists(original)) {
-          results.push({ label: f.label, file: f.file, status: 'skipped', error: 'the original copy is missing, so the file was left as it is. Look in ~/.tellonce/backups.' });
-          continue;
-        }
-        next = readText(original);
-        status = 'restored to how it was before Tell Once';
-      } else if (original === null && !after.trim()) {
-        del = true;
-        status = 'deleted (Tell Once created it)';
-      } else {
-        status = after.trim() ? 'block removed, your own text kept' : 'block removed (file is now empty)';
-      }
+			if (f.project) {
+				const rest = after
+					.replace(/\r\n/g, "\n")
+					.replace(CURSOR_FRONT, "")
+					.trim();
+				if (!rest) {
+					del = true;
+					status = "deleted (Tell Once made it)";
+				} else status = "block removed, your own text kept";
+			} else if (state.replaced[real] && !after.trim()) {
+				if (!original || !exists(original)) {
+					results.push({
+						label: f.label,
+						file: f.file,
+						status: "skipped",
+						error:
+							"the original copy is missing, so the file was left as it is. Look in ~/.tellonce/backups.",
+					});
+					continue;
+				}
+				next = readText(original);
+				status = "restored to how it was before Tell Once";
+			} else if (original === null && !after.trim()) {
+				del = true;
+				status = "deleted (Tell Once created it)";
+			} else {
+				status = after.trim()
+					? "block removed, your own text kept"
+					: "block removed (file is now empty)";
+			}
 
-      if (!dryRun) {
-        backup(f.file, op);
-        if (del) {
-          fs.unlinkSync(f.project ? f.file : real);
-          if (f.project) gitExclude(f.project, f.rel, false);
-        } else writeText(f.file, next);
-        delete state.replaced[real];
-        delete state.originals[real];
-        writeJson(paths.state(), state);
-      }
-      results.push({ label: f.label, file: f.file, status });
-    } catch (e) {
-      if (!(e instanceof UserError)) throw e;
-      results.push({ label: f.label, file: f.file, status: 'skipped', error: e.message });
-    }
-  }
-  if (!dryRun) {
-    delete state.lastSyncHash;
-    writeJson(paths.state(), state);
-  }
-  return results;
+			if (!dryRun) {
+				backup(f.file, op);
+				if (del) {
+					fs.unlinkSync(f.project ? f.file : real);
+					if (f.project) gitExclude(f.project, f.rel, false);
+				} else writeText(f.file, next);
+				delete state.replaced[real];
+				delete state.originals[real];
+				writeJson(paths.state(), state);
+			}
+			results.push({ label: f.label, file: f.file, status });
+		} catch (e) {
+			if (!(e instanceof UserError)) throw e;
+			results.push({
+				label: f.label,
+				file: f.file,
+				status: "skipped",
+				error: e.message,
+			});
+		}
+	}
+	if (!dryRun) {
+		delete state.lastSyncHash;
+		writeJson(paths.state(), state);
+	}
+	return results;
 }
 
 export function needsSync(source) {
-  const state = readJson(paths.state(), {});
-  return state.lastSyncHash !== hash(source);
+	const state = readJson(paths.state(), {});
+	return state.lastSyncHash !== hash(source);
 }
