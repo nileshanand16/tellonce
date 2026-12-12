@@ -16,6 +16,8 @@ jobs:
           node-version: 22
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      - run: npx biome format src scripts test
+      - run: npm run lint
   test:
     strategy:
       fail-fast: false
