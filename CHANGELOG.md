@@ -5,9 +5,10 @@
 - Choose where Claude Code uses your context: every project (default), only chosen projects (`tellonce projects chosen` + `tellonce projects on`), or every project except some (`tellonce projects off`). Delivered per session by the Claude Code plugin; a subfolder rule beats its parent
 - Turn the context off for one session (`/tellonce:context off`, `tellonce session off`, or `TELLONCE=off claude`)
 - New slash commands `/tellonce:project` and `/tellonce:context`; `tellonce status` shows whether the context is on in the current folder
-
-## Unreleased
-
+- Folder rules match whatever the letter case on macOS and Windows disks
+- Switching to per-project mode stops with a clear message, and keeps the old mode, if the global Claude file cannot be cleaned
+- The full context copy for long contexts (`~/.tellonce/claude-context.md`) is deleted when it is no longer needed and by `tellonce unsync`
+- Code reorganized for contributors: the CLI commands live in `src/commands/`, and there is a CONTRIBUTING guide
 - License changed from MIT to FSL-1.1-MIT (Functional Source License). Each release becomes MIT two years after it comes out.
 
 ## 0.1.0

@@ -4,10 +4,10 @@ node_modules/
 .env.*
 !.env.example
 *.tmp-*
-# never commit real context files
+# never commit real context files (a personal context.md can sit anywhere in a checkout)
 context.md
-!examples/context.md
-!commands/context.md
+!/examples/context.md
+!/commands/context.md
 *_CONTEXT.md
 CLAUDE.md
 # except the repo's own contributor instructions at the root
