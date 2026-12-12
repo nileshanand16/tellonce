@@ -33,7 +33,7 @@
     "context",
     "ai"
   ],
-  "license": "MIT",
+  "license": "FSL-1.1-MIT",
   "homepage": "https://tellonce.ai",
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
