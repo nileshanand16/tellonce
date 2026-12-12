@@ -81,10 +81,35 @@ Edit it, then run \`tellonce sync\` to update every AI tool. Text above the firs
 
 const FENCE = /^\s*(```|~~~)/;
 const H1 = /^# (.+?)\s*#*\s*$/;
-const HEADING = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
+// Markdown allows up to 3 spaces before a heading's #.
+const HEADING = /^ {0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
 // A "(private)" heading always counts as a heading, even inside a code block that
 // was never closed: when in doubt, keep things private (fail closed).
-export const PRIVATE_HEADING = /^(#{1,6})\s+.*\(private\)\s*#*\s*$/i;
+export const PRIVATE_HEADING = /^ {0,3}(#{1,6})\s+.*\(private\)\s*#*\s*$/i;
+const SETEXT_UNDERLINE = /^ {0,3}(=+|-+)\s*$/;
+
+/**
+ * Underlined ("setext") headings: "Health (private)" over "====" or "----".
+ * Rewrites them as "# Health (private)" / "## Health (private)" and blanks the underline,
+ * keeping the line count. Code fences are ignored on purpose (fail closed).
+ */
+export function markPrivateSetext(lines) {
+	const out = lines.slice();
+	for (let i = 0; i + 1 < out.length; i++) {
+		const u = out[i + 1].match(SETEXT_UNDERLINE);
+		if (
+			u &&
+			out[i].trim() &&
+			/\(private\)\s*$/i.test(out[i]) &&
+			!PRIVATE_HEADING.test(out[i])
+		) {
+			out[i] =
+				`${u[1][0] === "=" ? "#" : "##"} ${out[i].trim().replace(/^[-*+]\s+/, "")}`;
+			out[i + 1] = "";
+		}
+	}
+	return out;
+}
 
 /** Parse into { preamble: string[], sections: [{ title, lines: string[], startLine }] } */
 export function parse(text) {
@@ -240,10 +265,8 @@ export function contentLines(text) {
 	let section = null;
 	let privLevel = 0; // level of the "(private)" heading we are under, 0 = none
 	let preamble = true;
-	text
-		.replace(/\r\n/g, "\n")
-		.split("\n")
-		.forEach((line, i) => {
+	markPrivateSetext(text.replace(/\r\n/g, "\n").split("\n")).forEach(
+		(line, i) => {
 			if (FENCE.test(line)) inFence = !inFence;
 			if (inFence && PRIVATE_HEADING.test(line)) inFence = false;
 			if (/<!--\s*private\s*-->/i.test(line)) inPrivate = true;
@@ -282,7 +305,8 @@ export function contentLines(text) {
 				preamble,
 				inFence,
 			});
-		});
+		},
+	);
 	return out;
 }
 

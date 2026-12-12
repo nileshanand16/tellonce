@@ -358,3 +358,114 @@ test("private key blocks are redacted whole", () => {
 	assert.match(text, /\[redacted private key\]\n- after/);
 	assert.doesNotMatch(text, /b3Blbn|QyNTUx|END OPENSSH|\+/);
 });
+
+// ---- security review regressions ----
+
+test("security HIGH-1: PGP private key blocks are redacted whole", () => {
+	const { text } = render(
+		"# About me\n-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBGZfakePGPbody\n=abcd\n-----END PGP PRIVATE KEY BLOCK-----\n- after\n",
+	);
+	assert.match(text, /\[redacted private key\]\n- after/);
+	assert.doesNotMatch(text, /lQOYBGZ|PGP/);
+	assert.equal(
+		scanLine("-----BEGIN PGP PRIVATE KEY BLOCK-----")[0].name,
+		"private key",
+	);
+});
+
+test("security HIGH-2: indented and underlined (private) headings stay private", () => {
+	for (const src of [
+		"# About me\n- ok\n  ## Health (private)\n- HIDDEN-1\n# My rules\n- shown\n",
+		"# About me\n- ok\n   # Vault (private)\n- HIDDEN-1\n# My rules\n- shown\n",
+		"# About me\n- ok\n\nHealth (private)\n----------------\n- HIDDEN-1\n# My rules\n- shown\n",
+		"Vault (private)\n===\n- HIDDEN-1\n# My rules\n- shown\n",
+	]) {
+		const { text } = render(src);
+		assert.doesNotMatch(text, /HIDDEN-1|\(private\)/, src);
+		assert.match(text, /- shown/);
+	}
+	const lines = contentLines(
+		"# About me\n  ## Health (private)\n- x\n\nMore (private)\n===\n- y\n",
+	);
+	assert.ok(
+		lines.filter((l) => /^- [xy]$/.test(l.text)).every((l) => l.private),
+	);
+});
+
+test("security HIGH-3: an unclosed code fence never exposes a private block", () => {
+	const { text } = render(
+		"# About me\n- ok\n```\n- code\n<!-- private -->\n- HIDDEN-2\n<!-- /private -->\n",
+	);
+	assert.doesNotMatch(text, /HIDDEN-2/);
+	const fenced = render(
+		"# About me\n```\n<!-- private -->secret-in-fence<!-- /private -->\n```\n- after\n",
+	).text;
+	assert.doesNotMatch(fenced, /secret-in-fence/);
+	assert.match(fenced, /- after/);
+});
+
+test("security HIGH-4: long lines scan in bounded time and are redacted whole past the limit", () => {
+	for (const unit of ["a-", "ab-", "a.", "a_"]) {
+		const near = unit.repeat(Math.floor(3990 / unit.length));
+		let t = Date.now();
+		scanLine(near);
+		assert.ok(
+			Date.now() - t < 500,
+			`${unit} near the limit took ${Date.now() - t}ms`,
+		);
+		t = Date.now();
+		const huge = unit.repeat(50000);
+		const r = redactLine(huge);
+		assert.ok(Date.now() - t < 500, `${unit} x50000 took ${Date.now() - t}ms`);
+		assert.equal(r.text, "[redacted]");
+	}
+});
+
+test("security MEDIUM-5: wider redaction (pass:, passphrases, invisible chars, fullwidth, next line, Basic auth)", () => {
+	const r = (l) => redactLine(l).text;
+	assert.equal(r("- pass: hunter2xyz"), "- pass: [redacted]");
+	assert.equal(
+		r("My password is correct horse battery staple"),
+		"My password is [redacted]",
+	);
+	assert.doesNotMatch(
+		r("Anthropic sk-ant​-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123"),
+		/AbCdEfGh/,
+	);
+	assert.doesNotMatch(r("PASSWORD：hunter2xyz"), /hunter2/);
+	assert.doesNotMatch(
+		r("Authorization: Basic dXNlcjpodW50ZXIyMTIz"),
+		/dXNlcjpo/,
+	);
+	assert.equal(
+		r("Basic understanding of React and Postgres"),
+		"Basic understanding of React and Postgres",
+	);
+	assert.equal(
+		r("Password is required for the staging box"),
+		"Password is required for the staging box",
+	);
+	const { text } = render(
+		"# About me\n- wifi password:\n  sunflower77\n- next line kept\n",
+	);
+	assert.doesNotMatch(text, /sunflower/);
+	assert.match(text, /- next line kept/);
+});
+
+test("security MEDIUM-9: big files stay fast and never overflow the stack", () => {
+	const many =
+		"# About me\n" +
+		Array.from(
+			{ length: 3000 },
+			(_, i) => `- fact number ${i} about thing ${i * 7}`,
+		).join("\n") +
+		"\n";
+	let t = Date.now();
+	const { findings } = check(many, { now: NOW });
+	assert.ok(Date.now() - t < 3000, `check took ${Date.now() - t}ms`);
+	assert.ok(findings.some((f) => /were not checked/.test(f.message)));
+	const huge = "# About me\n" + "- x\n".repeat(200000);
+	t = Date.now();
+	assert.doesNotThrow(() => render(huge));
+	assert.ok(Date.now() - t < 5000);
+});

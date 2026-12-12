@@ -13,3 +13,5 @@ First release.
 - Private mode per session or everywhere
 - `export --short` for ChatGPT and Claude.ai custom instructions
 - Claude Code plugin: session note, ask-before-save capture skill, slash commands
+- Security hardening before release: PGP private keys redacted; indented and underlined "(private)" headings and private blocks after an unclosed code fence stay private; long lines scan fast and are redacted whole past 4,000 characters; more secrets caught (`pass:`, passphrases, hidden characters, fullwidth colons, a value on the next line, Basic auth); private mode also blocks `remove`, `import` and `init`; files over 1 MB are refused
+- MIT license
