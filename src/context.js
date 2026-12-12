@@ -151,7 +151,7 @@ export function serialize(doc) {
 	return text;
 }
 
-export function normTitle(t) {
+function normTitle(t) {
 	return t
 		.toLowerCase()
 		.replace(/\(private\)/g, "")
@@ -160,7 +160,7 @@ export function normTitle(t) {
 		.trim();
 }
 
-export function isPrivateSection(title) {
+function isPrivateSection(title) {
 	return /\(private\)\s*$/i.test(title);
 }
 
@@ -179,7 +179,7 @@ export function sectionDef(keyOrTitle) {
 	return null;
 }
 
-export function findSection(doc, key) {
+function findSection(doc, key) {
 	const def = sectionDef(key);
 	if (def) {
 		const hit = doc.sections.find(

@@ -31,12 +31,12 @@ const LABELLED = new RegExp(
 const LABEL_AT_END =
 	/(?<![A-Za-z0-9])(?:password|passwd|pwd|passcode|passphrase|pass|secret|api[ _-]?key|token|credentials?)(?:\s*\([^)]{0,80}\))?\s*(?:\bis\b\s*:?|=>|->|:|=)\s*$/i;
 // Lines longer than this are redacted whole instead of scanned (fail closed, and bounded time).
-export const MAX_SCAN_LINE = 4000;
+const MAX_SCAN_LINE = 4000;
 // zero-width and other invisible characters that can be slipped inside a token
 const INVISIBLE = /[­​-‏⁠-⁤﻿]/g;
 
 /** Same text as an AI tool would read it: compatibility forms folded (fullwidth ：→ :), invisible characters dropped. */
-export function normalize(line) {
+function normalize(line) {
 	return line.normalize("NFKC").replace(INVISIBLE, "");
 }
 // "password Hunter22!" without a separator: only when the value has a digit or symbol

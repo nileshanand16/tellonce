@@ -6,8 +6,6 @@ import { c } from "./commands/output.js";
 import { stdinText } from "./commands/shared.js";
 import { tlHome, UserError, withLock } from "./util.js";
 
-export { VERSION } from "./commands/output.js";
-
 const VALUE_FLAGS = new Set(["max", "hours", "project", "session"]);
 
 const EXIT_USAGE = 2;
@@ -26,7 +24,7 @@ function takeImports(argv, i, list) {
 }
 
 /** Split argv into positional args and --flags. */
-export function parseArgs(argv) {
+function parseArgs(argv) {
 	const args = [];
 	const flags = {};
 	for (let i = 0; i < argv.length; i++) {
