@@ -11,9 +11,14 @@ import {
 import { privateStatus } from "../privacy.js";
 import { render, renderShort } from "../render.js";
 import { hasBlock, needsSync } from "../sync.js";
-import { exists, paths, readText, tildify } from "../util.js";
+import { exists, paths, readText, tildify, UserError } from "../util.js";
 import { c, countLevels, printFindings, VERSION } from "./output.js";
-import { checkOpts, requireContext, sessionFlag } from "./shared.js";
+import {
+	assertAppsAllowed,
+	checkOpts,
+	requireContext,
+	sessionFlag,
+} from "./shared.js";
 
 const DEFAULT_EXPORT_CHARS = 1500;
 
@@ -159,6 +164,7 @@ function copyToClipboard(text) {
 
 function exportShort({ flags }) {
 	const { text } = requireContext();
+	assertAppsAllowed("The short version for ChatGPT and Claude.ai");
 	const max = Number(flags.max) || DEFAULT_EXPORT_CHARS;
 	const out = renderShort(text, { max });
 	if (flags.copy) {

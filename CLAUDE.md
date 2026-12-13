@@ -5,6 +5,11 @@ A local-only CLI plus Claude Code plugin. The user keeps one context file (`~/.t
 and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`,
 `~/.gemini/GEMINI.md`, and per-project `.cursor/rules/tellonce.mdc`. No server, no account, no telemetry.
 
+This repo is only the product (CLI and Claude Code plugin). The website lives in a separate repo,
+`nileshanand16/tellonce-site`; never add site pages, styles or pricing copy here. Keep the two in step:
+plan names (`PLAN_LABELS`: Personal, Pro) and `TRIAL_DAYS` must match the site's `src/data/site.js`,
+and `BUY_URL` must point at the site's live `#pricing` section.
+
 ## Tech Stack
 - Plain JavaScript, ES modules (`"type": "module"`), Node >= 18. No TypeScript, no build step.
 - Zero runtime dependencies. Only Node built-ins (`node:fs`, `node:path`, `node:crypto`, ...). Keep it that way.
@@ -35,7 +40,8 @@ and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.
 - `src/privacy.js` - private (off the record) mode, per session or everywhere
 - `src/sessions.js` - Claude Code sessions with the context switched off
 - `src/restore.js` - undo by operation id from backups
-- `src/license.js` - 30-day trial and licence key (Lemon Squeezy License API); `assertCanSync()` runs before every sync
+- `src/license.js` - 30-day trial and licence key (Lemon Squeezy License API); `assertCanSync()` runs before every sync;
+  plans (`STORE.products`): trial and Personal = terminal tools, Pro adds Cursor and `export --short` (`allowsApps()`)
 - `src/config.js` - tool targets (`TOOLS`, `PROJECT_TOOLS`), per-project rules, config load/save
 - `src/util.js` - paths, atomic writes, backups, originals, lock, env overrides
 - Plugin side: `.claude-plugin/`, `commands/*.md`, `skills/capture/`, `hooks/hooks.json` -> `scripts/session-start.js`

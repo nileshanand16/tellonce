@@ -3,6 +3,7 @@
 ## Unreleased
 
 - 30-day trial for everyone, then a licence key: `tellonce license`, `tellonce activate <key>`, `tellonce deactivate`. After the trial only syncing pauses (including the Claude Code session hook); edits are still saved, nothing is deleted and `tellonce unsync` always works. Keys are checked with Lemon Squeezy once, then work offline with a weekly re-check and 30 days of offline grace
+- Plans: the trial and a Personal key cover terminal tools (Claude Code, Codex, Gemini CLI). Cursor and `export --short` need a Pro key. On the trial or Personal, Cursor projects are skipped with one line each and `export --short` says Pro is needed; files already written stay and `unsync` still removes them. The plan comes from the Lemon Squeezy product the key was bought for
 - Choose where Claude Code uses your context: every project (default), only chosen projects (`tellonce projects chosen` + `tellonce projects on`), or every project except some (`tellonce projects off`). Delivered per session by the Claude Code plugin; a subfolder rule beats its parent
 - Turn the context off for one session (`/tellonce:context off`, `tellonce session off`, or `TELLONCE=off claude`)
 - New slash commands `/tellonce:project` and `/tellonce:context`; `tellonce status` shows whether the context is on in the current folder

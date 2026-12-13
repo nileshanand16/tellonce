@@ -1,5 +1,7 @@
 // Trial and licence key: 30 days free for everyone, then a key bought through Lemon Squeezy.
 // Discounts (Dev Pass, students, contributors) happen at checkout, so this file treats every key the same.
+// Plans: the trial and a Personal key cover terminal tools only. Apps and editors (Cursor, the short
+// version for ChatGPT and Claude.ai) need a Pro key. The plan comes from the product the key was bought for.
 // Only syncing stops after the trial. Nothing is deleted and unsync always works.
 import os from "node:os";
 import { paths, readText, UserError, writeText } from "./util.js";
@@ -20,8 +22,15 @@ const CLOCK_SKEW_MS = DAY_MS;
 const KEY_PATTERN = /^[A-Za-z0-9-]{8,100}$/;
 const API = "https://api.lemonsqueezy.com/v1/licenses";
 
-/** Our Lemon Squeezy store and product. Filled in once the store exists; until then keys cannot be activated. */
-export const STORE = Object.freeze({ storeId: null, productId: null });
+/** Our Lemon Squeezy store and one product per plan. Filled in once the store exists; until then keys cannot be activated. */
+export const STORE = Object.freeze({
+	storeId: null,
+	products: Object.freeze({ personal: null, pro: null }),
+});
+export const PLAN_LABELS = Object.freeze({
+	personal: "Personal",
+	pro: "Pro",
+});
 export const BUY_URL = "https://nileshanand16.github.io/tellonce-site/#pricing";
 
 /**
@@ -33,7 +42,8 @@ export const BUY_URL = "https://nileshanand16.github.io/tellonce-site/#pricing";
  *   kind: "trial" | "trial-ended" | "licensed" | "key-inactive" | "offline-too-long",
  *   canSync: boolean, daysLeft?: number, warn?: boolean, needsRecheck?: boolean, daysSinceCheck?: number,
  * }} LicenseStatus
- * @typedef {{ storeId: number | null, productId: number | null }} StoreIds
+ * @typedef {"personal" | "pro"} Plan
+ * @typedef {{ storeId: number | null, products: { personal: number | null, pro: number | null } }} StoreIds
  * @typedef {(url: string, init: object) => Promise<{ json: () => Promise<any> }>} FetchLike
  */
 
@@ -172,14 +182,48 @@ async function callApi(action, params, fetchImpl) {
 	return data && typeof data === "object" && !Array.isArray(data) ? data : {};
 }
 
-/** True when Lemon Squeezy says this key belongs to our store and product. */
+/**
+ * The plan a key was bought for, or null when it is not one of our products.
+ * @param {any} meta Lemon Squeezy's `meta` object
+ * @param {StoreIds} ids
+ * @returns {Plan | null}
+ */
+export function planOfKey(meta, ids) {
+	if (ids.storeId == null || Number(meta?.store_id) !== ids.storeId)
+		return null;
+	for (const plan of /** @type {Plan[]} */ (["personal", "pro"])) {
+		const id = ids.products[plan];
+		if (id != null && Number(meta?.product_id) === id) return plan;
+	}
+	return null;
+}
+
+/** True when Lemon Squeezy says this key belongs to our store and one of our products. */
 export function isOurKey(meta, ids) {
+	return planOfKey(meta, ids) != null;
+}
+
+/** True when no product id is filled in yet, so keys cannot be activated. */
+function salesClosed(ids) {
 	return (
-		ids.storeId != null &&
-		ids.productId != null &&
-		Number(meta?.store_id) === ids.storeId &&
-		Number(meta?.product_id) === ids.productId
+		ids.storeId == null ||
+		(ids.products.personal == null && ids.products.pro == null)
 	);
+}
+
+/**
+ * True when this computer may sync apps and editors: only with a working Pro key.
+ * The trial and Personal cover terminal tools only.
+ * @param {LicenseState} state
+ * @param {LicenseStatus} status
+ */
+export function allowsApps(state, status) {
+	return status.kind === "licensed" && state.plan === "pro";
+}
+
+/** The plain line shown when an app or editor is skipped because it needs Pro. */
+export function needsProMessage(what) {
+	return `${what} needs the Pro plan. Your trial and the Personal plan cover Claude Code, Codex and Gemini CLI. See ${BUY_URL}`;
 }
 
 /** The label this computer gets in the Lemon Squeezy dashboard. No hostname or user name. */
@@ -203,7 +247,7 @@ export async function activateKey(rawKey, options = {}) {
 		throw new UserError(
 			"That does not look like a licence key. Copy it from the email you got after buying.",
 		);
-	if (ids.storeId == null || ids.productId == null)
+	if (salesClosed(ids))
 		throw new UserError(
 			`Keys cannot be activated yet: sales open at launch. Your trial keeps working. See ${BUY_URL}`,
 		);
@@ -216,7 +260,8 @@ export async function activateKey(rawKey, options = {}) {
 		throw new UserError(
 			`Lemon Squeezy did not accept this key: ${cleanText(data.error) || "unknown reason"}.`,
 		);
-	if (!isOurKey(data.meta, ids)) {
+	const plan = planOfKey(data.meta, ids);
+	if (!plan) {
 		await request(
 			"deactivate",
 			{ license_key: key, instance_id: data.instance?.id ?? "" },
@@ -229,7 +274,7 @@ export async function activateKey(rawKey, options = {}) {
 		key,
 		instanceId: String(data.instance?.id ?? ""),
 		status: data.license_key?.status ?? "active",
-		plan: data.meta?.variant_name ?? "",
+		plan,
 		expiresAt: data.license_key?.expires_at ?? null,
 		checkedAt: now.toISOString(),
 	};

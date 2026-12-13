@@ -4,10 +4,12 @@ import path from "node:path";
 import { addProject, loadConfig, saveConfig } from "../config.js";
 import { contentLines } from "../context.js";
 import {
+	allowsApps,
 	assertCanSync,
 	blockedMessage,
 	currentLicense,
 	licenseStatus,
+	needsProMessage,
 	trialReminder,
 } from "../license.js";
 import { privateStatus } from "../privacy.js";
@@ -158,6 +160,7 @@ function printSyncResult(r, missing, dryRun) {
 export function doSync(text, config, flags = {}, op = newOpId("sync")) {
 	const dryRun = !!flags["dry-run"];
 	const licence = dryRun ? null : assertCanSync();
+	if (!appsAllowed()) return syncTerminalOnly(text, config, flags, op, licence);
 	const projectDirs = [...config.projects];
 	if (flags.project) {
 		projectDirs.push(addProject(config, projectDir(flags.project)));
@@ -172,6 +175,59 @@ export function doSync(text, config, flags = {}, op = newOpId("sync")) {
 	if (r.configChanged) saveConfig(config);
 	printSyncResult(r, missing, dryRun);
 	if (r.results.some((x) => x.status === "skipped")) process.exitCode = 1;
+	const reminder = licence && trialReminder(licence);
+	if (reminder) console.log(c.dim(reminder));
+	return r;
+}
+
+/** True when this computer has a working Pro key, so apps and editors may be synced. */
+export function appsAllowed() {
+	const now = new Date();
+	const state = currentLicense(now);
+	return allowsApps(state, licenseStatus(state, now));
+}
+
+/**
+ * Throw when apps and editors may not be used. A Pro key that lapsed or has been offline too long
+ * gets the real reason (renew or reconnect); everyone else is told the feature needs Pro.
+ * @param {string} what
+ */
+export function assertAppsAllowed(what) {
+	const now = new Date();
+	const state = currentLicense(now);
+	const status = licenseStatus(state, now);
+	if (allowsApps(state, status)) return;
+	if (state.key && state.plan === "pro" && !status.canSync)
+		throw new UserError(blockedMessage(status));
+	throw new UserError(needsProMessage(what));
+}
+
+/**
+ * Sync on the trial or a Personal key: terminal tools only. Cursor projects are skipped with one
+ * line each; files already written there are left as they are, and unsync still removes them.
+ * Asking for a new project with --project is an error (exit 1), but the terminal tools still sync.
+ */
+function syncTerminalOnly(text, config, flags, op, licence) {
+	const dryRun = !!flags["dry-run"];
+	const r = sync(text, config, { dryRun, projectDirs: [], op });
+	if (r.configChanged) saveConfig(config);
+	printSyncResult(r, [], dryRun);
+	if (r.results.some((x) => x.status === "skipped")) process.exitCode = 1;
+	const asked = flags.project ? [projectDir(flags.project)] : [];
+	const skipped = [...new Set([...config.projects, ...asked])];
+	for (const dir of skipped)
+		console.log(
+			c.yellow(
+				`- Cursor (${path.basename(dir)}): ${needsProMessage("Cursor")}`,
+			),
+		);
+	if (skipped.length)
+		console.log(
+			c.dim(
+				"Cursor files written earlier stay but are no longer updated. tellonce unsync removes them.",
+			),
+		);
+	if (asked.length) process.exitCode = 1;
 	const reminder = licence && trialReminder(licence);
 	if (reminder) console.log(c.dim(reminder));
 	return r;

@@ -6,6 +6,7 @@ import path from "node:path";
 import { beforeEach, test } from "node:test";
 import {
 	activateKey,
+	allowsApps,
 	assertCanSync,
 	blockedMessage,
 	currentLicense,
@@ -13,6 +14,7 @@ import {
 	isOurKey,
 	licenseStatus,
 	maskKey,
+	planOfKey,
 	readLicense,
 	refreshIfDue,
 	TRIAL_DAYS,
@@ -21,7 +23,7 @@ import {
 
 const DAY = 86_400_000;
 const NOW = new Date("2026-12-13T12:00:00Z");
-const IDS = { storeId: 111, productId: 222 };
+const IDS = { storeId: 111, products: { personal: 222, pro: 333 } };
 const KEY = "ABCD1234-EF56-7890-GH12-IJKL3456MNOP";
 const daysAgo = (n) => new Date(NOW.getTime() - n * DAY).toISOString();
 
@@ -123,7 +125,7 @@ test("activate saves the key only when it belongs to our store and product", asy
 		now: NOW,
 	});
 	assert.equal(state.key, KEY);
-	assert.equal(state.plan, "Yearly");
+	assert.equal(state.plan, "personal", "the plan comes from the product id");
 	assert.equal(readLicense().instanceId, "inst-1");
 	assert.equal(ok.calls[0].params.license_key, KEY);
 	assert.doesNotMatch(
@@ -153,7 +155,9 @@ test("activate explains bad keys, refused keys, no network, and a store that is 
 		/does not look like a licence key/,
 	);
 	await assert.rejects(
-		activateKey(KEY, { ids: { storeId: null, productId: null } }),
+		activateKey(KEY, {
+			ids: { storeId: null, products: { personal: null, pro: null } },
+		}),
 		/sales open at launch/,
 	);
 	const refused = fakeFetch({
@@ -229,7 +233,7 @@ test("deactivate frees the computer and forgets the key but keeps the trial date
 	);
 });
 
-test("keys are masked and ownership needs both ids", () => {
+test("keys are masked, ownership needs both ids, and the product decides the plan", () => {
 	assert.equal(maskKey(KEY), "ABCD…MNOP");
 	assert.equal(maskKey("abc"), "****");
 	assert.equal(isOurKey({ store_id: "111", product_id: "222" }, IDS), true);
@@ -237,8 +241,28 @@ test("keys are masked and ownership needs both ids", () => {
 	assert.equal(
 		isOurKey(
 			{ store_id: 111, product_id: 222 },
-			{ storeId: null, productId: null },
+			{ storeId: null, products: { personal: null, pro: null } },
 		),
+		false,
+	);
+	assert.equal(planOfKey({ store_id: 111, product_id: 222 }, IDS), "personal");
+	assert.equal(planOfKey({ store_id: "111", product_id: "333" }, IDS), "pro");
+	assert.equal(planOfKey({ store_id: 999, product_id: 333 }, IDS), null);
+	/** @type {import("../src/license.js").LicenseStatus} */
+	const licensed = { kind: "licensed", canSync: true };
+	assert.equal(allowsApps({ plan: "pro" }, licensed), true);
+	assert.equal(allowsApps({ plan: "personal" }, licensed), false);
+	assert.equal(
+		allowsApps({ plan: "Yearly" }, licensed),
+		false,
+		"old keys count as Personal",
+	);
+	assert.equal(
+		allowsApps({ plan: "pro" }, { kind: "key-inactive", canSync: false }),
+		false,
+	);
+	assert.equal(
+		allowsApps({}, { kind: "trial", canSync: true, daysLeft: 9 }),
 		false,
 	);
 });
