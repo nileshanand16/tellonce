@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { findCommand } from "./commands/index.js";
 import { c } from "./commands/output.js";
 import { stdinText } from "./commands/shared.js";
+import { refreshIfDue } from "./license.js";
 import { tlHome, UserError, withLock } from "./util.js";
 
 const VALUE_FLAGS = new Set(["max", "hours", "project", "session"]);
@@ -80,7 +81,7 @@ function reportError(e) {
 	process.exitCode = EXIT_UNEXPECTED;
 }
 
-export function main(argv) {
+export async function main(argv) {
 	const { args, flags } = parseArgs(argv);
 	const name = commandName(args, flags);
 	const command = findCommand(name);
@@ -95,8 +96,9 @@ export function main(argv) {
 	try {
 		fs.mkdirSync(tlHome(), { recursive: true, mode: 0o700 });
 		if (command.readsStdin?.(ctx)) stdinText();
+		if (command.syncs) await refreshIfDue();
 		if (command.mutating) withLock(() => command.run(ctx));
-		else command.run(ctx);
+		else await command.run(ctx);
 	} catch (e) {
 		reportError(e);
 	}

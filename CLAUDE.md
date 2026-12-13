@@ -24,7 +24,7 @@ and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.
 - `src/commands/` - one file per group of CLI commands, all registered in `src/commands/index.js`
   - `setup.js` init, import, sync, unsync · `edit.js` add, replace, remove, edit
   - `inspect.js` check, status, show, export · `claude.js` projects, session
-  - `privacy.js` private, restore, targets · `help.js` help, version, path
+  - `privacy.js` private, restore, targets · `help.js` help, version, path · `license.js` license, activate, deactivate
   - `shared.js` input reading, private mode guard, `doSync`/`saveAndSync` · `output.js` colors and printing
 - `src/context.js` - parse/serialize the context markdown, sections, private headings
 - `src/sync.js` - writes the marker block (`<!-- tellonce:start/end -->`) into tool files; `unsync`
@@ -35,6 +35,7 @@ and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.
 - `src/privacy.js` - private (off the record) mode, per session or everywhere
 - `src/sessions.js` - Claude Code sessions with the context switched off
 - `src/restore.js` - undo by operation id from backups
+- `src/license.js` - 30-day trial and licence key (Lemon Squeezy License API); `assertCanSync()` runs before every sync
 - `src/config.js` - tool targets (`TOOLS`, `PROJECT_TOOLS`), per-project rules, config load/save
 - `src/util.js` - paths, atomic writes, backups, originals, lock, env overrides
 - Plugin side: `.claude-plugin/`, `commands/*.md`, `skills/capture/`, `hooks/hooks.json` -> `scripts/session-start.js`
@@ -46,6 +47,7 @@ and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.
 - Errors: throw `UserError` for anything the user caused (exit 1, message only). Anything else is
   "Unexpected error" (exit 70; stack shown with `TELLONCE_DEBUG=1`).
 - Every command that writes state is registered with `mutating: true`, so `main()` runs it inside `withLock()`.
+- Every command that may sync is registered with `syncs: true`, so `main()` re-checks a licence key first.
 - Writes to tool files must go through `backup()` and `saveOriginal()` first, and `writeText()` (atomic).
 - User-facing text: plain, short sentences, no dashes as punctuation.
 

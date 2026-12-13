@@ -3,6 +3,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { addProject, loadConfig, saveConfig } from "../config.js";
 import { contentLines } from "../context.js";
+import {
+	assertCanSync,
+	blockedMessage,
+	currentLicense,
+	licenseStatus,
+	trialReminder,
+} from "../license.js";
 import { privateStatus } from "../privacy.js";
 import { sync } from "../sync.js";
 import {
@@ -150,6 +157,7 @@ function printSyncResult(r, missing, dryRun) {
 /** Sync the context into every enabled tool and print one line per file. */
 export function doSync(text, config, flags = {}, op = newOpId("sync")) {
 	const dryRun = !!flags["dry-run"];
+	const licence = dryRun ? null : assertCanSync();
 	const projectDirs = [...config.projects];
 	if (flags.project) {
 		projectDirs.push(addProject(config, projectDir(flags.project)));
@@ -164,6 +172,8 @@ export function doSync(text, config, flags = {}, op = newOpId("sync")) {
 	if (r.configChanged) saveConfig(config);
 	printSyncResult(r, missing, dryRun);
 	if (r.results.some((x) => x.status === "skipped")) process.exitCode = 1;
+	const reminder = licence && trialReminder(licence);
+	if (reminder) console.log(c.dim(reminder));
 	return r;
 }
 
@@ -172,5 +182,13 @@ export function saveAndSync(file, next, flags, kind) {
 	const op = newOpId(kind);
 	backup(file, op);
 	writeText(file, next);
-	if (!flags["no-sync"]) doSync(next, loadConfig(), {}, op);
+	if (flags["no-sync"]) return;
+	const now = new Date();
+	const licence = licenseStatus(currentLicense(now), now);
+	if (!licence.canSync) {
+		console.log(`Saved to your context file. ${c.yellow("Not synced.")}`);
+		console.log(c.yellow(blockedMessage(licence)));
+		return;
+	}
+	doSync(next, loadConfig(), {}, op);
 }

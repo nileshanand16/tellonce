@@ -38,7 +38,12 @@ ${c.bold("Privacy and undo")}
   tellonce targets [enable|disable <tool>]             Choose tools: ${Object.keys(TOOLS).join(", ")}
   tellonce path | version | help
 
-Everything stays on this computer. No server, no account, no telemetry.`;
+${c.bold("Trial and key")}
+  tellonce license                                     Days left in your 30-day trial, or your plan
+  tellonce activate <key>                              Use the key you bought (checked once, then works offline)
+  tellonce deactivate                                  Free this computer so the key can move to another one
+
+Your context stays on this computer. Only a licence key check goes online. No account, no telemetry.`;
 
 export const helpCommands = {
 	help: { run: () => console.log(HELP) },

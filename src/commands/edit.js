@@ -193,8 +193,13 @@ function edit() {
 }
 
 export const editCommands = {
-	add: { run: add, mutating: true, readsStdin: ({ flags }) => !!flags.stdin },
-	replace: { run: replace, mutating: true },
-	remove: { run: remove, mutating: true },
+	add: {
+		run: add,
+		mutating: true,
+		syncs: true,
+		readsStdin: ({ flags }) => !!flags.stdin,
+	},
+	replace: { run: replace, mutating: true, syncs: true },
+	remove: { run: remove, mutating: true, syncs: true },
 	edit: { run: edit },
 };
