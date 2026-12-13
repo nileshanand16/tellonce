@@ -34,6 +34,21 @@ function sandbox({ tools = [".claude", ".codex"] } = {}) {
 	return { root, home, env, run, p, read, ctx };
 }
 
+/** A working Solo key on this computer, checked today, so nothing goes online. */
+function soloKey(s) {
+	fs.mkdirSync(path.join(s.root, "tl"), { recursive: true });
+	fs.writeFileSync(
+		path.join(s.root, "tl", "license.json"),
+		JSON.stringify({
+			key: "TEST-SOLO-KEY-0001",
+			instanceId: "1",
+			status: "active",
+			plan: "solo",
+			checkedAt: new Date().toISOString(),
+		}),
+	);
+}
+
 test("init imports existing files, sync writes every tool, no duplication", () => {
 	const s = sandbox();
 	fs.writeFileSync(s.p(".claude/CLAUDE.md"), "# Style\n- British spelling\n");
@@ -214,6 +229,7 @@ test("a damaged tool file is skipped and left untouched", () => {
 test("Cursor project sync: created, kept out of git, never overwrites foreign files, unsync cleans up", () => {
 	const s = sandbox();
 	s.run("init", "--no-discover");
+	soloKey(s);
 	s.run("add", "rules", "Prefer TypeScript", "--no-sync");
 	const proj = path.join(s.root, "proj");
 	fs.mkdirSync(path.join(proj, ".git/info"), { recursive: true });
@@ -284,6 +300,7 @@ test("check --json, status --json, export --short, show --synced", () => {
 	const s = sandbox();
 	s.run("init", "--no-discover");
 	s.run("add", "about", "Designer, 5 years", "--no-sync");
+	soloKey(s);
 	s.run("add", "projects", "Portfolio", "--no-sync");
 	const j = JSON.parse(s.run("check", "--json").stdout);
 	assert.deepEqual(j.findings, []);
@@ -403,6 +420,7 @@ test("review #5: symlinks in project folders are never followed", {
 	skip: !posix,
 }, () => {
 	const s = sandbox();
+	soloKey(s);
 	fs.writeFileSync(s.p(".claude/CLAUDE.md"), "my precious notes\n");
 	s.run("init", "--no-discover");
 	const proj = path.join(s.root, "evil");
@@ -499,6 +517,7 @@ test("review #13: unsync respects text the user deleted and text they added", ()
 		/old notes/,
 		"deleted text does not come back",
 	);
+	soloKey(s);
 	const proj = path.join(s.root, "p");
 	fs.mkdirSync(proj);
 	s.run("sync", "--project", proj);
@@ -884,4 +903,71 @@ test("after the trial the session hook stops handing over the context and says w
 	const out = s.hook(s.a);
 	assert.doesNotMatch(out, /No dashes/);
 	assert.match(out, /syncing is paused/);
+});
+
+test("trial and Terminal cover terminal tools only: Cursor and the short version need Solo", () => {
+	const s = sandbox();
+	s.run("init", "--no-discover");
+	s.run("add", "rules", "Prefer TypeScript", "--no-sync");
+	const proj = path.join(s.root, "proj");
+	fs.mkdirSync(proj);
+	const r = s.run("sync", "--project", proj);
+	assert.equal(r.status, 1, "an explicit project that was skipped is an error");
+	assert.match(r.stdout, /Cursor \(proj\): Cursor needs the Solo plan/);
+	assert.match(
+		s.read(".claude/CLAUDE.md"),
+		/Prefer TypeScript/,
+		"terminal tools still sync",
+	);
+	assert.ok(
+		!fs.existsSync(path.join(proj, ".cursor")),
+		"nothing written for Cursor",
+	);
+	const ex = s.run("export", "--short");
+	assert.equal(ex.status, 1);
+	assert.match(
+		ex.stderr,
+		/short version for ChatGPT and Claude\.ai needs the Solo plan/,
+	);
+	assert.match(s.run("license").stdout, /Apps and editors need Solo/);
+
+	// A Terminal key behaves the same; a Solo key unlocks both.
+	fs.writeFileSync(
+		path.join(s.root, "tl", "license.json"),
+		JSON.stringify({
+			key: "TEST-TERM-KEY-0001",
+			instanceId: "1",
+			status: "active",
+			plan: "terminal",
+			checkedAt: new Date().toISOString(),
+		}),
+	);
+	assert.equal(s.run("export", "--short").status, 1);
+	assert.match(s.run("license").stdout, /Licensed: Terminal plan/);
+	soloKey(s);
+	assert.equal(s.run("sync", "--project", proj).status, 0);
+	assert.ok(fs.existsSync(path.join(proj, ".cursor/rules/tellonce.mdc")));
+	assert.equal(s.run("export", "--short").status, 0);
+	assert.match(s.run("license").stdout, /Licensed: Solo plan/);
+
+	// Back to Terminal: the project stays remembered but is skipped; unsync still cleans it up.
+	fs.writeFileSync(
+		path.join(s.root, "tl", "license.json"),
+		JSON.stringify({
+			key: "TEST-TERM-KEY-0001",
+			instanceId: "1",
+			status: "active",
+			plan: "terminal",
+			checkedAt: new Date().toISOString(),
+		}),
+	);
+	const again = s.run("sync");
+	assert.equal(
+		again.status,
+		0,
+		"remembered projects are skipped quietly, not an error",
+	);
+	assert.match(again.stdout, /needs the Solo plan/);
+	assert.equal(s.run("unsync").status, 0);
+	assert.ok(!fs.existsSync(path.join(proj, ".cursor/rules/tellonce.mdc")));
 });

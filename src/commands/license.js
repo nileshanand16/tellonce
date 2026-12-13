@@ -7,6 +7,7 @@ import {
 	deactivateKey,
 	licenseStatus,
 	maskKey,
+	PLAN_LABELS,
 	refreshIfDue,
 	TRIAL_DAYS,
 } from "../license.js";
@@ -25,6 +26,18 @@ function trialEnd(state) {
 	});
 }
 
+/** "Solo plan" or "Terminal plan"; keys saved before plans existed count as Terminal. */
+function planLabel(state) {
+	return `${state.plan === "solo" ? PLAN_LABELS.solo : PLAN_LABELS.terminal} plan`;
+}
+
+/** What the plan covers, in one line. */
+function coverage(state) {
+	return state.plan === "solo"
+		? "Terminal tools, Cursor and the short version for ChatGPT and Claude.ai."
+		: "Terminal tools: Claude Code, Codex and Gemini CLI. Apps and editors need Solo.";
+}
+
 function ago(days) {
 	if (!days) return "today";
 	return days === 1 ? "yesterday" : `${days} days ago`;
@@ -37,8 +50,9 @@ async function license() {
 	const status = licenseStatus(state, now);
 	if (status.kind === "trial") {
 		const days = status.daysLeft === 1 ? "1 day" : `${status.daysLeft} days`;
+		console.log(`${c.bold("Trial")}: ${days} left (ends ${trialEnd(state)}).`);
 		console.log(
-			`${c.bold("Trial")}: ${days} left (ends ${trialEnd(state)}). Everything works.`,
+			"Covers terminal tools: Claude Code, Codex and Gemini CLI. Apps and editors need Solo.",
 		);
 		console.log(
 			c.dim(`Get a key at ${BUY_URL}, then run: tellonce activate YOUR-KEY`),
@@ -47,8 +61,9 @@ async function license() {
 	}
 	if (status.kind === "licensed") {
 		console.log(
-			`${c.green("Licensed")}${state.plan ? `: ${state.plan}` : ""}. Key ${maskKey(state.key)}.`,
+			`${c.green("Licensed")}: ${planLabel(state)}. Key ${maskKey(state.key)}.`,
 		);
+		console.log(coverage(state));
 		console.log(
 			c.dim(
 				`Last checked ${ago(status.daysSinceCheck)}. Run tellonce deactivate to move it to another computer.`,
@@ -62,8 +77,9 @@ async function license() {
 async function activate({ args }) {
 	const state = await activateKey(args[0]);
 	console.log(
-		`${c.green("Activated")}${state.plan ? `: ${state.plan}` : ""}. Key ${maskKey(state.key)}. Syncing works again.`,
+		`${c.green("Activated")}: ${planLabel(state)}. Key ${maskKey(state.key)}. Syncing works again.`,
 	);
+	console.log(coverage(state));
 }
 
 async function deactivate() {

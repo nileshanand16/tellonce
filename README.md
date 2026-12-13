@@ -42,13 +42,13 @@ tellonce add rules "No dashes in my writing"
 
 ## Where it syncs
 
-| Tool | File | Scope |
-| --- | --- | --- |
-| Claude Code | `~/.claude/CLAUDE.md` (or `$CLAUDE_CONFIG_DIR`) | every session |
-| Codex | `~/.codex/AGENTS.md` (or `$CODEX_HOME`) | every session |
-| Gemini CLI | `~/.gemini/GEMINI.md` | every session |
-| Cursor | `.cursor/rules/tellonce.mdc` | per project: `tellonce sync --project` (kept out of git via `.git/info/exclude`) |
-| ChatGPT, Claude.ai | `tellonce export --short --copy` | paste into custom instructions |
+| Tool | File | Scope | Plan |
+| --- | --- | --- | --- |
+| Claude Code | `~/.claude/CLAUDE.md` (or `$CLAUDE_CONFIG_DIR`) | every session | Trial, Terminal, Solo |
+| Codex | `~/.codex/AGENTS.md` (or `$CODEX_HOME`) | every session | Trial, Terminal, Solo |
+| Gemini CLI | `~/.gemini/GEMINI.md` | every session | Trial, Terminal, Solo |
+| Cursor | `.cursor/rules/tellonce.mdc` | per project: `tellonce sync --project` (kept out of git via `.git/info/exclude`) | Solo |
+| ChatGPT, Claude.ai | `tellonce export --short --copy` | paste into custom instructions | Solo |
 
 A tool is switched on when its folder exists. Change it with `tellonce targets enable codex`.
 
@@ -169,9 +169,18 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out and the rule
 
 ## Trial and licence key
 
-Everyone gets 30 days with everything included. No card needed.
+Everyone gets 30 days free in the terminal: Claude Code, Codex and Gemini CLI. No card needed.
 
-- `tellonce license` shows the days left, or your plan.
+| Plan | Covers |
+| --- | --- |
+| 30-day trial | Terminal tools: Claude Code, Codex, Gemini CLI. 1 computer |
+| Terminal | Terminal tools: Claude Code, Codex, Gemini CLI. 1 computer |
+| Solo | Terminal tools, plus Cursor and the short version for ChatGPT and Claude.ai. Up to 3 computers |
+
+Apps and editors need Solo. On the trial or Terminal, `tellonce sync` skips Cursor projects with one line saying so,
+and `tellonce export --short` explains the same. Files Tell Once already wrote stay, and `tellonce unsync` still removes them.
+
+- `tellonce license` shows the days left, or your plan and what it covers.
 - After 30 days, syncing pauses until you add a key. Nothing is deleted: your file stays, your tools keep what they
   already have, and `tellonce unsync` always works.
 - `tellonce activate YOUR-KEY` uses the key from the email you got after buying. It is checked once, then works

@@ -35,7 +35,8 @@ and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.
 - `src/privacy.js` - private (off the record) mode, per session or everywhere
 - `src/sessions.js` - Claude Code sessions with the context switched off
 - `src/restore.js` - undo by operation id from backups
-- `src/license.js` - 30-day trial and licence key (Lemon Squeezy License API); `assertCanSync()` runs before every sync
+- `src/license.js` - 30-day trial and licence key (Lemon Squeezy License API); `assertCanSync()` runs before every sync;
+  plans (`STORE.products`): trial and Terminal = terminal tools, Solo adds Cursor and `export --short` (`allowsApps()`)
 - `src/config.js` - tool targets (`TOOLS`, `PROJECT_TOOLS`), per-project rules, config load/save
 - `src/util.js` - paths, atomic writes, backups, originals, lock, env overrides
 - Plugin side: `.claude-plugin/`, `commands/*.md`, `skills/capture/`, `hooks/hooks.json` -> `scripts/session-start.js`
