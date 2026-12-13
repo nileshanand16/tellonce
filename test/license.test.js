@@ -7,6 +7,7 @@ import { beforeEach, test } from "node:test";
 import {
 	activateKey,
 	assertCanSync,
+	blockedMessage,
 	currentLicense,
 	deactivateKey,
 	isOurKey,
@@ -182,11 +183,14 @@ test("weekly re-check updates a cancelled key and keeps the old state when offli
 	fs.writeFileSync(file, JSON.stringify(saved));
 
 	const offline = fakeFetch(new Error("offline"));
-	assert.deepEqual(
-		await refreshIfDue({ fetchImpl: offline.impl, now: NOW }),
-		saved,
-	);
+	const afterOffline = await refreshIfDue({
+		fetchImpl: offline.impl,
+		now: NOW,
+	});
+	assert.equal(afterOffline.status, "active");
+	assert.equal(afterOffline.checkedAt, saved.checkedAt);
 
+	fs.writeFileSync(file, JSON.stringify(saved));
 	const expired = fakeFetch({
 		valid: false,
 		license_key: { status: "expired" },
@@ -237,4 +241,97 @@ test("keys are masked and ownership needs both ids", () => {
 		),
 		false,
 	);
+});
+
+/** A licensed state whose weekly check is due. */
+function dueState() {
+	const file = path.join(process.env.TELLONCE_HOME, "license.json");
+	const saved = {
+		key: KEY,
+		instanceId: "inst-1",
+		status: "active",
+		checkedAt: daysAgo(10),
+	};
+	fs.writeFileSync(file, JSON.stringify(saved));
+	return { file, saved };
+}
+
+test("a server error reply during a recheck keeps the key active", async () => {
+	const { saved } = dueState();
+	for (const body of [{ error: "Too many requests" }, null, "oops", []]) {
+		const reply = fakeFetch(body);
+		const next = await refreshIfDue({ fetchImpl: reply.impl, now: NOW });
+		assert.equal(next.status, "active", `reply ${JSON.stringify(body)}`);
+		assert.equal(next.checkedAt, saved.checkedAt);
+		assert.equal(licenseStatus(next, NOW).canSync, true);
+		dueState();
+	}
+});
+
+test("a failed recheck is not retried on every command", async () => {
+	dueState();
+	const offline = fakeFetch(new Error("offline"));
+	await refreshIfDue({ fetchImpl: offline.impl, now: NOW });
+	await refreshIfDue({ fetchImpl: offline.impl, now: NOW });
+	assert.equal(offline.calls.length, 1);
+	const later = new Date(NOW.getTime() + DAY);
+	await refreshIfDue({ fetchImpl: offline.impl, now: later });
+	assert.equal(offline.calls.length, 2, "tries again a day later");
+});
+
+test("a recheck does not bring back a key removed while it was waiting", async () => {
+	const { file } = dueState();
+	const slow = {
+		impl: async () => {
+			fs.writeFileSync(file, JSON.stringify({ trialStartedAt: daysAgo(40) }));
+			return {
+				json: async () => ({ valid: true, license_key: { status: "active" } }),
+			};
+		},
+	};
+	await refreshIfDue({ fetchImpl: slow.impl, now: NOW });
+	assert.equal(readLicense().key, undefined);
+});
+
+test("activation and deactivation survive a null or non-object reply", async () => {
+	await assert.rejects(
+		activateKey(KEY, { fetchImpl: fakeFetch(null).impl, ids: IDS, now: NOW }),
+		/did not accept/,
+	);
+	dueState();
+	await assert.rejects(
+		deactivateKey({ fetchImpl: fakeFetch(null).impl }),
+		/could not free/,
+	);
+});
+
+test("server error text is shown without control characters", async () => {
+	await assert.rejects(
+		activateKey(KEY, {
+			fetchImpl: fakeFetch({ activated: false, error: "bad\u001b[31m key" })
+				.impl,
+			ids: IDS,
+			now: NOW,
+		}),
+		(/** @type {any} */ e) =>
+			!e.message.includes("\u001b") && /bad\[31m key/.test(e.message),
+	);
+});
+
+test("dates in the future do not stretch the trial or the offline grace", () => {
+	const future = new Date(NOW.getTime() + 400 * DAY).toISOString();
+	assert.equal(
+		licenseStatus({ key: KEY, status: "active", checkedAt: future }, NOW)
+			.needsRecheck,
+		true,
+	);
+	const file = path.join(process.env.TELLONCE_HOME, "license.json");
+	fs.writeFileSync(file, JSON.stringify({ trialStartedAt: future }));
+	assert.equal(currentLicense(NOW).trialStartedAt, NOW.toISOString());
+});
+
+test("the offline message never says Infinity days", () => {
+	const status = licenseStatus({ key: KEY, status: "active" }, NOW);
+	assert.equal(status.canSync, false);
+	assert.doesNotMatch(blockedMessage(status), /Infinity/);
 });

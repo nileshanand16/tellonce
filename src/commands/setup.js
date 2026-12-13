@@ -164,8 +164,18 @@ function importsFromStdin({ args, flags }) {
 }
 
 export const setupCommands = {
-	init: { run: init, mutating: true, readsStdin: importsFromStdin },
-	import: { run: importCommand, mutating: true, readsStdin: importsFromStdin },
+	init: {
+		run: init,
+		mutating: true,
+		syncs: true,
+		readsStdin: importsFromStdin,
+	},
+	import: {
+		run: importCommand,
+		mutating: true,
+		syncs: true,
+		readsStdin: importsFromStdin,
+	},
 	sync: { run: sync, mutating: true, syncs: true },
 	unsync: { run: unsync, mutating: true },
 };

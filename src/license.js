@@ -13,6 +13,10 @@ const RECHECK_DAYS = 7;
 /** Keep working offline this long after the last successful check. */
 const OFFLINE_GRACE_DAYS = 30;
 const REQUEST_TIMEOUT_MS = 10_000;
+/** After a failed recheck, wait this long before trying the network again. */
+const RETRY_AFTER_MS = 6 * 3_600_000;
+/** Clock differences smaller than this are not treated as a date in the future. */
+const CLOCK_SKEW_MS = DAY_MS;
 const KEY_PATTERN = /^[A-Za-z0-9-]{8,100}$/;
 const API = "https://api.lemonsqueezy.com/v1/licenses";
 
@@ -23,7 +27,7 @@ export const BUY_URL = "https://nileshanand16.github.io/tellonce-site/#pricing";
 /**
  * @typedef {{
  *   trialStartedAt?: string, key?: string, instanceId?: string, status?: string,
- *   plan?: string, expiresAt?: string | null, checkedAt?: string,
+ *   plan?: string, expiresAt?: string | null, checkedAt?: string, lastAttemptAt?: string,
  * }} LicenseState
  * @typedef {{
  *   kind: "trial" | "trial-ended" | "licensed" | "key-inactive" | "offline-too-long",
@@ -74,7 +78,8 @@ export function licenseStatus(state, now) {
 		return {
 			kind: "licensed",
 			canSync: true,
-			needsRecheck: daysSinceCheck >= RECHECK_DAYS,
+			// A check dated in the future means a wrong clock or an edited file: check again.
+			needsRecheck: daysSinceCheck >= RECHECK_DAYS || daysSinceCheck < 0,
 			daysSinceCheck,
 		};
 	}
@@ -93,11 +98,27 @@ export function licenseStatus(state, now) {
 /** The saved state, starting the trial clock the first time it is asked for. */
 export function currentLicense(now = new Date()) {
 	const state = readLicense();
-	if (state.key || !Number.isNaN(Date.parse(state.trialStartedAt ?? "")))
-		return state;
+	if (state.key || isPlausibleStart(state.trialStartedAt, now)) return state;
 	const started = { ...state, trialStartedAt: now.toISOString() };
 	saveLicense(started);
 	return started;
+}
+
+/** A trial start that is a real date and not in the future. */
+function isPlausibleStart(iso, now) {
+	const t = Date.parse(iso ?? "");
+	return !Number.isNaN(t) && t <= now.getTime() + CLOCK_SKEW_MS;
+}
+
+/** Server text with control characters removed, so it cannot restyle the terminal. */
+function cleanText(value) {
+	return Array.from(String(value ?? ""))
+		.filter((ch) => {
+			const code = ch.charCodeAt(0);
+			return code >= 0x20 && (code < 0x7f || code > 0x9f);
+		})
+		.join("")
+		.slice(0, 200);
 }
 
 /** A key with only its first and last four characters showing. */
@@ -113,7 +134,7 @@ export function blockedMessage(status) {
 		return `Your ${TRIAL_DAYS}-day trial has ended. Your file is safe and your tools keep what they already have. To sync again, get a key at ${BUY_URL} and run: ${activate}`;
 	if (status.kind === "key-inactive")
 		return `Your key is no longer active (expired, cancelled or disabled). Your file is safe. Renew at ${BUY_URL}, then run: ${activate}`;
-	return `Tell Once could not check your key for ${status.daysSinceCheck} days. Connect to the internet once and run any sync again.`;
+	return `Tell Once could not check your key for over ${OFFLINE_GRACE_DAYS} days. Connect to the internet once and run any sync again.`;
 }
 
 /** Throw if this computer may not sync right now. */
@@ -146,7 +167,9 @@ async function callApi(action, params, fetchImpl) {
 		body: new URLSearchParams(params).toString(),
 		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
 	});
-	return res.json();
+	const data = await res.json().catch(() => null);
+	// Anything that is not a JSON object (null, text, a list) counts as no answer.
+	return data && typeof data === "object" && !Array.isArray(data) ? data : {};
 }
 
 /** True when Lemon Squeezy says this key belongs to our store and product. */
@@ -191,7 +214,7 @@ export async function activateKey(rawKey, options = {}) {
 	);
 	if (!data.activated)
 		throw new UserError(
-			`Lemon Squeezy did not accept this key: ${data.error || "unknown reason"}.`,
+			`Lemon Squeezy did not accept this key: ${cleanText(data.error) || "unknown reason"}.`,
 		);
 	if (!isOurKey(data.meta, ids)) {
 		await request(
@@ -225,8 +248,32 @@ async function request(action, params, fetchImpl) {
 	}
 }
 
+/** True when a recheck failed recently, so the network is not tried on every command. */
+function triedRecently(state, now) {
+	const t = Date.parse(state.lastAttemptAt ?? "");
+	return (
+		!Number.isNaN(t) && t <= now.getTime() && now.getTime() - t < RETRY_AFTER_MS
+	);
+}
+
+/**
+ * Save a recheck result, unless the key changed while the request was in flight
+ * (for example a deactivate in another terminal). Re-reads the file so nothing newer is lost.
+ * @param {LicenseState} before
+ * @param {Partial<LicenseState>} changes
+ */
+function saveRecheck(before, changes) {
+	const latest = readLicense();
+	if (latest.key !== before.key || latest.instanceId !== before.instanceId)
+		return latest;
+	const next = { ...latest, ...changes };
+	saveLicense(next);
+	return next;
+}
+
 /**
  * Re-check a saved key when the last check is a week old. Offline is fine: the old state stays.
+ * Only a clear answer from Lemon Squeezy changes the key's status; errors and odd replies do not.
  * @param {{ fetchImpl?: FetchLike, now?: Date }} [options]
  */
 export async function refreshIfDue(options = {}) {
@@ -235,6 +282,7 @@ export async function refreshIfDue(options = {}) {
 	if (!state.key) return state;
 	const status = licenseStatus(state, now);
 	if (status.kind === "licensed" && !status.needsRecheck) return state;
+	if (triedRecently(state, now)) return state;
 	let data;
 	try {
 		data = await callApi(
@@ -243,16 +291,17 @@ export async function refreshIfDue(options = {}) {
 			fetchImpl,
 		);
 	} catch {
-		return state;
+		data = {};
 	}
-	const next = {
-		...state,
+	if (typeof data.valid !== "boolean")
+		return saveRecheck(state, { lastAttemptAt: now.toISOString() });
+	const { lastAttemptAt, ...rest } = state;
+	return saveRecheck(rest, {
 		status: data.valid ? "active" : (data.license_key?.status ?? "inactive"),
 		expiresAt: data.license_key?.expires_at ?? state.expiresAt ?? null,
 		checkedAt: now.toISOString(),
-	};
-	saveLicense(next);
-	return next;
+		lastAttemptAt: undefined,
+	});
 }
 
 /**
@@ -268,12 +317,20 @@ export async function deactivateKey(options = {}) {
 		{ license_key: state.key, instance_id: state.instanceId ?? "" },
 		fetchImpl,
 	);
-	if (!data.deactivated && !/not found/i.test(data.error ?? ""))
+	if (!data.deactivated && !/not found/i.test(cleanText(data.error)))
 		throw new UserError(
-			`Lemon Squeezy could not free this computer: ${data.error || "unknown reason"}.`,
+			`Lemon Squeezy could not free this computer: ${cleanText(data.error) || "unknown reason"}.`,
 		);
-	const { key, instanceId, status, plan, expiresAt, checkedAt, ...rest } =
-		state;
+	const {
+		key,
+		instanceId,
+		status,
+		plan,
+		expiresAt,
+		checkedAt,
+		lastAttemptAt,
+		...rest
+	} = state;
 	saveLicense(rest);
 	return rest;
 }
