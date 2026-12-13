@@ -128,6 +128,6 @@ function session({ args, flags }) {
 }
 
 export const claudeCommands = {
-	projects: { run: projects, mutating: true },
+	projects: { run: projects, mutating: true, syncs: true },
 	session: { run: session, mutating: true },
 };

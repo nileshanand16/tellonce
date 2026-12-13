@@ -6,7 +6,7 @@ You tell Claude Code how you write. Then Codex. Then Cursor. Then you paste it i
 
 Tell Once keeps it in **one plain markdown file on your laptop** and writes it into each tool's own format.
 
-- **Local only.** No server, no account, no telemetry. Your file never leaves your machine through Tell Once.
+- **Local only.** No server, no account, no telemetry. Your file never leaves your machine through Tell Once. The only thing that goes online is a licence key check.
 - **Asks before saving.** In Claude Code, when you mention something lasting ("no dashes in my writing"), Claude asks *Save to your context? Yes / No / Edit*. Nothing is written without a yes.
 - **Health check.** Warns when the file is too long for AI tools to follow, when dates have passed, when two rules contradict each other, and when a password, key, phone number or email is about to reach an AI.
 - **Private mode.** Mark a session off the record and nothing from it is saved.
@@ -166,6 +166,20 @@ npm run check    # typecheck, lint and all tests
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out and the rules every change follows.
+
+## Trial and licence key
+
+Everyone gets 30 days with everything included. No card needed.
+
+- `tellonce license` shows the days left, or your plan.
+- After 30 days, syncing pauses until you add a key. Nothing is deleted: your file stays, your tools keep what they
+  already have, and `tellonce unsync` always works.
+- `tellonce activate YOUR-KEY` uses the key from the email you got after buying. It is checked once, then works
+  offline, with a quiet re-check about once a week when you are online.
+- `tellonce deactivate` frees this computer so the key can move to another one.
+
+Only the key, a label like "Tell Once CLI (darwin)" and an activation id are sent to the licence server.
+Never your context file.
 
 ## License
 

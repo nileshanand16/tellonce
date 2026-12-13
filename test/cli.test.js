@@ -810,3 +810,78 @@ test("a session id that names an object property never turns private mode on", (
 			id,
 		);
 });
+
+/** Pretend the trial started `days` days ago. */
+function trialStarted(s, days) {
+	const started = new Date(Date.now() - days * 86_400_000).toISOString();
+	fs.mkdirSync(path.join(s.root, "tl"), { recursive: true });
+	fs.writeFileSync(
+		path.join(s.root, "tl", "license.json"),
+		JSON.stringify({ trialStartedAt: started }),
+	);
+}
+
+test("during the trial everything syncs and license shows the days left", () => {
+	const s = sandbox();
+	assert.equal(s.run("init").status, 0);
+	assert.equal(s.run("sync").status, 0);
+	const r = s.run("license");
+	assert.equal(r.status, 0, r.stderr);
+	assert.match(r.stdout, /Trial: 30 days left/);
+	assert.match(s.run("help").stdout, /tellonce activate <key>/);
+});
+
+test("after the trial: sync stops, edits are still saved, unsync still works", () => {
+	const s = sandbox();
+	assert.equal(s.run("init").status, 0);
+	assert.equal(s.run("add", "rules", "British spelling").status, 0);
+	trialStarted(s, 31);
+
+	const blocked = s.run("sync");
+	assert.equal(blocked.status, 1);
+	assert.match(blocked.stderr, /30-day trial has ended/);
+
+	const added = s.run("add", "rules", "No dashes in my writing");
+	assert.equal(added.status, 0, added.stderr);
+	assert.match(added.stdout, /Not synced/);
+	assert.match(s.ctx(), /No dashes in my writing/, "the edit is saved");
+	assert.doesNotMatch(
+		s.read(".claude/CLAUDE.md"),
+		/No dashes/,
+		"but not synced",
+	);
+	assert.match(
+		s.read(".claude/CLAUDE.md"),
+		/British spelling/,
+		"what was synced stays",
+	);
+
+	assert.equal(
+		s.run("unsync").status,
+		0,
+		"removing Tell Once is never blocked",
+	);
+	assert.match(s.run("license").stdout, /trial has ended/);
+});
+
+test("activate refuses a malformed key and explains when sales are not open", () => {
+	const s = sandbox();
+	const bad = s.run("activate", "nope");
+	assert.equal(bad.status, 1);
+	assert.match(bad.stderr, /does not look like a licence key/);
+	const early = s.run("activate", "ABCD1234-EF56-7890-GH12-IJKL3456MNOP");
+	assert.equal(early.status, 1);
+	assert.match(early.stderr, /sales open at launch/);
+});
+
+test("after the trial the session hook stops handing over the context and says why", () => {
+	const s = projectSandbox();
+	assert.equal(s.run("projects", "all").status, 0);
+	assert.equal(s.run("projects", "chosen").status, 0);
+	assert.equal(s.run("projects", "on", s.a).status, 0);
+	assert.match(s.hook(s.a), /No dashes/);
+	trialStarted(s, 31);
+	const out = s.hook(s.a);
+	assert.doesNotMatch(out, /No dashes/);
+	assert.match(out, /syncing is paused/);
+});

@@ -14,7 +14,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --test test/core.test.js test/cli.test.js",
+    "test": "node --test test/core.test.js test/cli.test.js test/license.test.js",
     "typecheck": "tsc -p jsconfig.json",
     "lint": "biome check",
     "format": "biome check --write",

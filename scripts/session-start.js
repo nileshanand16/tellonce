@@ -101,6 +101,17 @@ try {
 				"The context file has changes that are not synced to the tools yet (`tellonce sync`).",
 			);
 
+		// After the trial (or with an inactive key) the context is not handed over here either.
+		const { blockedMessage, currentLicense, licenseStatus } = await import(
+			"../src/license.js"
+		);
+		const now = new Date();
+		const licence = licenseStatus(currentLicense(now), now);
+		if (!licence.canSync)
+			out.push(
+				`Tell Once syncing is paused. Tell the user once, briefly: ${blockedMessage(licence)}`,
+			);
+
 		// Per-project mode: the context is not in ~/.claude/CLAUDE.md, so hand it over
 		// here, but only for projects (and sessions) where it is switched on.
 		const { claudeViaPlugin, contextOnFor, ruleFor } = await import(
@@ -109,7 +120,7 @@ try {
 		const claudeOn = config.targets.some(
 			(t) => t.tool === "claude" && t.enabled,
 		);
-		if (claudeOn && claudeViaPlugin(config)) {
+		if (licence.canSync && claudeOn && claudeViaPlugin(config)) {
 			const { sessionOff } = await import("../src/sessions.js");
 			const cwd =
 				typeof input.cwd === "string" && input.cwd
