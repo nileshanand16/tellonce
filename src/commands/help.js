@@ -40,8 +40,8 @@ ${c.bold("Privacy and undo")}
 
 ${c.bold("Trial and key")}
   tellonce license                                     Days left in your 30-day trial, or your plan
-                                                       Trial and Terminal: Claude Code, Codex, Gemini CLI
-                                                       Solo adds Cursor and export --short
+                                                       Trial and Personal: Claude Code, Codex, Gemini CLI
+                                                       Pro adds Cursor and export --short
   tellonce activate <key>                              Use the key you bought (checked once, then works offline)
   tellonce deactivate                                  Free this computer so the key can move to another one
 

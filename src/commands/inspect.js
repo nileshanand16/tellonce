@@ -8,14 +8,13 @@ import {
 	TOOLS,
 	targetPath,
 } from "../config.js";
-import { needsSoloMessage } from "../license.js";
 import { privateStatus } from "../privacy.js";
 import { render, renderShort } from "../render.js";
 import { hasBlock, needsSync } from "../sync.js";
 import { exists, paths, readText, tildify, UserError } from "../util.js";
 import { c, countLevels, printFindings, VERSION } from "./output.js";
 import {
-	appsAllowed,
+	assertAppsAllowed,
 	checkOpts,
 	requireContext,
 	sessionFlag,
@@ -165,10 +164,7 @@ function copyToClipboard(text) {
 
 function exportShort({ flags }) {
 	const { text } = requireContext();
-	if (!appsAllowed())
-		throw new UserError(
-			needsSoloMessage("The short version for ChatGPT and Claude.ai"),
-		);
+	assertAppsAllowed("The short version for ChatGPT and Claude.ai");
 	const max = Number(flags.max) || DEFAULT_EXPORT_CHARS;
 	const out = renderShort(text, { max });
 	if (flags.copy) {

@@ -1,7 +1,7 @@
 // Trial and licence key: 30 days free for everyone, then a key bought through Lemon Squeezy.
 // Discounts (Dev Pass, students, contributors) happen at checkout, so this file treats every key the same.
-// Plans: the trial and a Terminal key cover terminal tools only. Apps and editors (Cursor, the short
-// version for ChatGPT and Claude.ai) need a Solo key. The plan comes from the product the key was bought for.
+// Plans: the trial and a Personal key cover terminal tools only. Apps and editors (Cursor, the short
+// version for ChatGPT and Claude.ai) need a Pro key. The plan comes from the product the key was bought for.
 // Only syncing stops after the trial. Nothing is deleted and unsync always works.
 import os from "node:os";
 import { paths, readText, UserError, writeText } from "./util.js";
@@ -25,11 +25,11 @@ const API = "https://api.lemonsqueezy.com/v1/licenses";
 /** Our Lemon Squeezy store and one product per plan. Filled in once the store exists; until then keys cannot be activated. */
 export const STORE = Object.freeze({
 	storeId: null,
-	products: Object.freeze({ terminal: null, solo: null }),
+	products: Object.freeze({ personal: null, pro: null }),
 });
 export const PLAN_LABELS = Object.freeze({
-	terminal: "Terminal",
-	solo: "Solo",
+	personal: "Personal",
+	pro: "Pro",
 });
 export const BUY_URL = "https://nileshanand16.github.io/tellonce-site/#pricing";
 
@@ -42,8 +42,8 @@ export const BUY_URL = "https://nileshanand16.github.io/tellonce-site/#pricing";
  *   kind: "trial" | "trial-ended" | "licensed" | "key-inactive" | "offline-too-long",
  *   canSync: boolean, daysLeft?: number, warn?: boolean, needsRecheck?: boolean, daysSinceCheck?: number,
  * }} LicenseStatus
- * @typedef {"terminal" | "solo"} Plan
- * @typedef {{ storeId: number | null, products: { terminal: number | null, solo: number | null } }} StoreIds
+ * @typedef {"personal" | "pro"} Plan
+ * @typedef {{ storeId: number | null, products: { personal: number | null, pro: number | null } }} StoreIds
  * @typedef {(url: string, init: object) => Promise<{ json: () => Promise<any> }>} FetchLike
  */
 
@@ -191,7 +191,7 @@ async function callApi(action, params, fetchImpl) {
 export function planOfKey(meta, ids) {
 	if (ids.storeId == null || Number(meta?.store_id) !== ids.storeId)
 		return null;
-	for (const plan of /** @type {Plan[]} */ (["terminal", "solo"])) {
+	for (const plan of /** @type {Plan[]} */ (["personal", "pro"])) {
 		const id = ids.products[plan];
 		if (id != null && Number(meta?.product_id) === id) return plan;
 	}
@@ -207,23 +207,23 @@ export function isOurKey(meta, ids) {
 function salesClosed(ids) {
 	return (
 		ids.storeId == null ||
-		(ids.products.terminal == null && ids.products.solo == null)
+		(ids.products.personal == null && ids.products.pro == null)
 	);
 }
 
 /**
- * True when this computer may sync apps and editors: only with a working Solo key.
- * The trial and Terminal cover terminal tools only.
+ * True when this computer may sync apps and editors: only with a working Pro key.
+ * The trial and Personal cover terminal tools only.
  * @param {LicenseState} state
  * @param {LicenseStatus} status
  */
 export function allowsApps(state, status) {
-	return status.kind === "licensed" && state.plan === "solo";
+	return status.kind === "licensed" && state.plan === "pro";
 }
 
-/** The plain line shown when an app or editor is skipped because it needs Solo. */
-export function needsSoloMessage(what) {
-	return `${what} needs the Solo plan. Your trial and the Terminal plan cover Claude Code, Codex and Gemini CLI. See ${BUY_URL}`;
+/** The plain line shown when an app or editor is skipped because it needs Pro. */
+export function needsProMessage(what) {
+	return `${what} needs the Pro plan. Your trial and the Personal plan cover Claude Code, Codex and Gemini CLI. See ${BUY_URL}`;
 }
 
 /** The label this computer gets in the Lemon Squeezy dashboard. No hostname or user name. */
