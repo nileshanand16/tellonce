@@ -9,7 +9,7 @@ import {
 	blockedMessage,
 	currentLicense,
 	licenseStatus,
-	needsProMessage,
+	needsSoloMessage,
 	trialReminder,
 } from "../license.js";
 import { privateStatus } from "../privacy.js";
@@ -180,7 +180,7 @@ export function doSync(text, config, flags = {}, op = newOpId("sync")) {
 	return r;
 }
 
-/** True when this computer has a working Pro key, so apps and editors may be synced. */
+/** True when this computer has a working Solo key, so apps and editors may be synced. */
 export function appsAllowed() {
 	const now = new Date();
 	const state = currentLicense(now);
@@ -188,8 +188,8 @@ export function appsAllowed() {
 }
 
 /**
- * Throw when apps and editors may not be used. A Pro key that lapsed or has been offline too long
- * gets the real reason (renew or reconnect); everyone else is told the feature needs Pro.
+ * Throw when apps and editors may not be used. A Solo key that lapsed or has been offline too long
+ * gets the real reason (renew or reconnect); everyone else is told the feature needs Solo.
  * @param {string} what
  */
 export function assertAppsAllowed(what) {
@@ -197,13 +197,13 @@ export function assertAppsAllowed(what) {
 	const state = currentLicense(now);
 	const status = licenseStatus(state, now);
 	if (allowsApps(state, status)) return;
-	if (state.key && state.plan === "pro" && !status.canSync)
+	if (state.key && state.plan === "solo" && !status.canSync)
 		throw new UserError(blockedMessage(status));
-	throw new UserError(needsProMessage(what));
+	throw new UserError(needsSoloMessage(what));
 }
 
 /**
- * Sync on the trial or a Personal key: terminal tools only. Cursor projects are skipped with one
+ * Sync on the trial or a Terminal key: terminal tools only. Cursor projects are skipped with one
  * line each; files already written there are left as they are, and unsync still removes them.
  * Asking for a new project with --project is an error (exit 1), but the terminal tools still sync.
  */
@@ -218,7 +218,7 @@ function syncTerminalOnly(text, config, flags, op, licence) {
 	for (const dir of skipped)
 		console.log(
 			c.yellow(
-				`- Cursor (${path.basename(dir)}): ${needsProMessage("Cursor")}`,
+				`- Cursor (${path.basename(dir)}): ${needsSoloMessage("Cursor")}`,
 			),
 		);
 	if (skipped.length)

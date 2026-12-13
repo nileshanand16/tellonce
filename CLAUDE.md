@@ -7,7 +7,7 @@ and Tell Once syncs it into each AI tool's own file: `~/.claude/CLAUDE.md`, `~/.
 
 This repo is only the product (CLI and Claude Code plugin). The website lives in a separate repo,
 `nileshanand16/tellonce-site`; never add site pages, styles or pricing copy here. Keep the two in step:
-plan names (`PLAN_LABELS`: Personal, Pro) and `TRIAL_DAYS` must match the site's `src/data/site.js`,
+plan names (`PLAN_LABELS`: Terminal, Solo) and `TRIAL_DAYS` must match the site's `src/data/site.js`,
 and `BUY_URL` must point at the site's live `#pricing` section.
 
 ## Tech Stack
@@ -41,7 +41,7 @@ and `BUY_URL` must point at the site's live `#pricing` section.
 - `src/sessions.js` - Claude Code sessions with the context switched off
 - `src/restore.js` - undo by operation id from backups
 - `src/license.js` - 30-day trial and licence key (Lemon Squeezy License API); `assertCanSync()` runs before every sync;
-  plans (`STORE.products`): trial and Personal = terminal tools, Pro adds Cursor and `export --short` (`allowsApps()`)
+  plans (`STORE.products`): trial and Terminal = terminal tools, Solo adds Cursor and `export --short` (`allowsApps()`)
 - `src/config.js` - tool targets (`TOOLS`, `PROJECT_TOOLS`), per-project rules, config load/save
 - `src/util.js` - paths, atomic writes, backups, originals, lock, env overrides
 - Plugin side: `.claude-plugin/`, `commands/*.md`, `skills/capture/`, `hooks/hooks.json` -> `scripts/session-start.js`
