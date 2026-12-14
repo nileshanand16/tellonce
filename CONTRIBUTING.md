@@ -74,7 +74,15 @@ turn that data into terminal output. Keep printing out of the core modules.
 
 - One change per branch and per pull request.
 - A bug fix comes with a test that fails without the fix.
-- Commit messages are one plain sentence describing the change.
+- Commit messages have a short title (at most 72 characters, no full stop), a blank line,
+  then a bullet list of what changed and why. For example:
+
+  ```
+  Never lose a licence key to a damaged license.json
+
+  - Report a damaged license.json instead of starting a new trial over it
+  - Write the licence file under the lock
+  ```
 - `npm run check` passes locally, and CI is green.
 
 Security problems: please report them privately, see [SECURITY.md](SECURITY.md).
