@@ -74,7 +74,7 @@ function reportError(e) {
 	console.error(c.red(`Unexpected error: ${e.message}`));
 	console.error(
 		c.dim(
-			"Nothing was half-written: Tell Once writes files atomically and backs them up first. Run with TELLONCE_DEBUG=1 for details.",
+			"Each file is written whole or not at all, and backed up first, but some tools may already be updated. Run tellonce status to see where things are, and tellonce restore to undo. Run with TELLONCE_DEBUG=1 for details.",
 		),
 	);
 	if (process.env.TELLONCE_DEBUG) console.error(e.stack);
@@ -95,6 +95,14 @@ export async function main(argv) {
 	const ctx = { args, flags };
 	try {
 		fs.mkdirSync(tlHome(), { recursive: true, mode: 0o700 });
+		// a folder made earlier by hand may be readable by others; it holds backups of your context
+		if (process.platform !== "win32") {
+			try {
+				fs.chmodSync(tlHome(), 0o700);
+			} catch {
+				// not our folder to change (shared TELLONCE_HOME): the files inside are still 0600
+			}
+		}
 		if (command.readsStdin?.(ctx)) stdinText();
 		if (command.syncs) await refreshIfDue();
 		if (command.mutating) withLock(() => command.run(ctx));
