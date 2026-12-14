@@ -187,10 +187,18 @@ export function sync(
 
 	const write = (file, after) => {
 		const real = realTarget(file);
-		backup(file, op);
-		if (!(real in state.originals)) {
-			state.originals[real] = saveOriginal(file);
-			writeJson(paths.state(), state);
+		try {
+			backup(file, op);
+			if (!(real in state.originals)) {
+				state.originals[real] = saveOriginal(file);
+				writeJson(paths.state(), state);
+			}
+		} catch (e) {
+			if (e instanceof UserError) throw e;
+			// no backup, no write: this file is reported as skipped and the others still sync
+			throw new UserError(
+				`Could not back up ${tildify(file)} (${e.code || e.message}), so Tell Once left it alone.`,
+			);
 		}
 		writeText(file, after);
 	};
@@ -227,15 +235,19 @@ export function sync(
 						: !hasBlock && before.trim()
 							? "added (your existing text kept below)"
 							: "updated";
-			if (
-				entry &&
+			// used up, never replace again; only once the file really has the block, so a
+			// write that fails (read-only file, disk full) can still replace it next time
+			const usedUp =
+				!!entry &&
 				!dryRun &&
-				(replace || hasBlock || hash(before ?? "") !== entry.hash)
-			) {
-				config.imported = config.imported.filter((e) => e !== entry); // used up, never replace again
+				(replace || hasBlock || hash(before ?? "") !== entry.hash);
+			const useUp = () => {
+				if (!usedUp) return;
+				config.imported = config.imported.filter((e) => e !== entry);
 				configChanged = true;
-			}
+			};
 			if (before === after) {
+				useUp();
 				results.push({ tool: t.tool, label, file, status: "unchanged" });
 				continue;
 			}
@@ -244,6 +256,7 @@ export function sync(
 				if (replace) state.replaced[realTarget(file)] = true;
 				writeJson(paths.state(), state);
 			}
+			useUp();
 			results.push({ tool: t.tool, label, file, status });
 		} catch (e) {
 			if (!(e instanceof UserError)) throw e;

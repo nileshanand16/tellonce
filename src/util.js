@@ -324,6 +324,20 @@ export function backupIndex() {
 }
 
 /**
+ * True when the file exists. Only "not found" counts as missing: a file that cannot be read
+ * must not be recorded as absent, or restore would later delete it.
+ */
+function existsForBackup(file) {
+	try {
+		fs.statSync(file);
+		return true;
+	} catch (e) {
+		if (e.code === "ENOENT" || e.code === "ENOTDIR") return false;
+		throw e;
+	}
+}
+
+/**
  * Copy `file` into the backups folder before it is changed.
  * `existed: false` entries record that the file did not exist, so restore deletes it.
  */
@@ -334,7 +348,7 @@ export function backup(file, op) {
 		op,
 		file: target,
 		time: new Date().toISOString(),
-		existed: exists(target),
+		existed: existsForBackup(target),
 		backup: null,
 	};
 	if (entry.existed) {

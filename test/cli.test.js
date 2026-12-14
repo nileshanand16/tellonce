@@ -1041,3 +1041,22 @@ test("a key saved before plans existed is told how to pick up Solo", () => {
 		/Bought Solo\? Run tellonce deactivate/,
 	);
 });
+
+test("a read-only imported file is skipped and still replaced once it can be written", (t) => {
+	if (process.platform === "win32") return t.skip("chmod is not enforced");
+	if (process.getuid?.() === 0) return t.skip("root ignores read-only files");
+	const s = sandbox();
+	const file = s.p(".claude/CLAUDE.md");
+	fs.writeFileSync(file, "# Style\n- British spelling\n");
+	s.run("init");
+	fs.chmodSync(file, 0o444);
+	const first = s.run("sync");
+	assert.equal(first.status, 1);
+	assert.match(first.stdout + first.stderr, /read-only/);
+	fs.chmodSync(file, 0o644);
+	const second = s.run("sync");
+	assert.equal(second.status, 0, second.stderr);
+	assert.match(second.stdout, /replaced \(it was imported/);
+	const f = s.read(".claude/CLAUDE.md");
+	assert.equal(f.match(/British spelling/g)?.length, 1, f);
+});
