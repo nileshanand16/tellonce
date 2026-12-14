@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // SessionStart hook: tells Claude that Tell Once is active, gives it this session's id
 // (needed for per-session private mode), and flags health issues.
-// It must never fail or block a session, so every error is swallowed and it exits 0.
+// It must never fail or block a session: it always exits 0, and an error becomes one line
+// telling Claude (and so the user) that the context could not be loaded, and why.
 
 // Claude Code keeps at most 10,000 characters of a hook's output in context; above that
 // it shows only a short preview. Stay under it, and point to a file for the rest.
@@ -34,6 +35,15 @@ function contextBlock(
 		...part,
 		`\n(The context continues. Before your first answer, read the full context with the Read tool: ${tildify(paths.claudeContext())})`,
 	];
+}
+
+/** One line for Claude when the hook cannot do its job, with the reason and the next step. */
+function failureNotice(e) {
+	const reason = Array.from(String(e?.message ?? e ?? "unknown error"))
+		.filter((ch) => ch >= " " && ch !== "\u007f")
+		.join("")
+		.slice(0, 300);
+	return `Tell Once could not load the user's context this session: ${reason}. Tell the user once, briefly, and suggest running \`tellonce status\` in a terminal to see what is wrong.`;
 }
 
 let result = "";
@@ -153,8 +163,10 @@ try {
 		}
 	}
 	result = `${out.join("\n")}\n`;
-} catch {
-	// stay silent: a broken hook must never break the session
+} catch (e) {
+	// A broken hook must never break the session, but it must not fail silently either:
+	// without this line Claude would just have no context and nobody would know why.
+	result = `${failureNotice(e)}\n`;
 }
 // Exit only after the output is flushed: writes to a pipe can finish later, and an
 // immediate process.exit() cut long output short (seen on macOS with Node 18 and 20).

@@ -359,3 +359,25 @@ test("the offline message never says Infinity days", () => {
 	assert.equal(status.canSync, false);
 	assert.doesNotMatch(blockedMessage(status), /Infinity/);
 });
+
+test("a damaged licence file is reported and never replaced by a new trial", () => {
+	const file = path.join(process.env.TELLONCE_HOME, "license.json");
+	for (const bad of ["{ not json", "[1, 2]", "null", '"text"']) {
+		fs.writeFileSync(file, bad);
+		assert.throws(() => readLicense(), /license\.json is damaged/);
+		assert.throws(() => currentLicense(NOW), /license\.json is damaged/);
+		assert.throws(() => assertCanSync(NOW), /license\.json is damaged/);
+		assert.equal(
+			fs.readFileSync(file, "utf8"),
+			bad,
+			"the file is left as it was",
+		);
+	}
+});
+
+test("an empty licence file starts the trial like a missing one", () => {
+	const file = path.join(process.env.TELLONCE_HOME, "license.json");
+	fs.writeFileSync(file, "  \n");
+	assert.deepEqual(readLicense(), {});
+	assert.equal(currentLicense(NOW).trialStartedAt, NOW.toISOString());
+});
