@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: node --version
-      - run: node --test --test-reporter=spec test/core.test.js test/cli.test.js
+      - run: node --test --test-reporter=spec test/core.test.js test/cli.test.js test/license.test.js
         timeout-minutes: 6
         if: matrix.node != 18
       - run: npm test
@@ -49,5 +49,7 @@ jobs:
           node bin/tellonce add rules "No dashes in my writing"
           node bin/tellonce check
           grep -q "No dashes" "$TELLONCE_USER_HOME/.claude/CLAUDE.md"
+          echo '{"session_id":"smoke"}' | node scripts/session-start.js | grep -q "Tell Once is active"
+          node bin/tellonce restore | grep -q "add"
           node bin/tellonce unsync
           test ! -f "$TELLONCE_USER_HOME/.claude/CLAUDE.md"
