@@ -110,7 +110,7 @@ By default every Claude Code session gets your context. You can choose instead:
 
 Inside Claude Code you can also type `/tellonce:project on` or `/tellonce:project off`. A rule for a subfolder beats the rule for its parent. Changes apply from the next session (or after `/clear`).
 
-How it works: Claude Code reads `~/.claude/CLAUDE.md` in every project, so per-project choice needs the plugin. When you choose projects, Tell Once takes your context out of that file and the plugin hands it to Claude at the start of each session, only where it is on. Claude Code keeps up to 10,000 characters from a plugin at session start; a longer context is shortened there and Claude is told to read the full copy (`~/.tellonce/claude-context.md`). Codex and Gemini CLI have no per-project switch: turn them on or off with `tellonce targets`.
+How it works: Claude Code reads `~/.claude/CLAUDE.md` in every project, so per-project choice needs the plugin. Without it, `tellonce projects off` and `tellonce projects chosen` stop with a message and change nothing. When you choose projects, Tell Once takes your context out of that file and the plugin hands it to Claude at the start of each session, only where it is on. Claude Code keeps up to 10,000 characters from a plugin at session start; a longer context is shortened there and Claude is told to read the full copy (`~/.tellonce/claude-context.md`). Codex and Gemini CLI have no per-project switch: turn them on or off with `tellonce targets`.
 
 ## Commands
 
@@ -131,6 +131,7 @@ tellonce private on|off|status [--session <id>] [--all] [--hours 12]
 tellonce restore [<id>] [--dry-run] [--force]
 tellonce unsync [--dry-run]
 tellonce targets [enable|disable <tool>]
+tellonce license | activate <key> | deactivate
 tellonce edit | path | version | help
 ```
 
@@ -138,9 +139,9 @@ tellonce edit | path | version | help
 
 ## Privacy: what to know
 
-- Tell Once makes no network requests. Your data lives in `~/.tellonce/` and in the tool files listed above.
+- Your context never goes online through Tell Once. The only network request is the licence key check (see [Trial and licence key](#trial-and-licence-key)), and it sends no part of your file. Your data lives in `~/.tellonce/` and in the tool files listed above.
 - **Your AI tools do send what they read to their providers.** Whatever is synced into CLAUDE.md, AGENTS.md or GEMINI.md reaches Anthropic, OpenAI or Google when you use those tools. That is why private sections and redaction exist.
-- **Redaction is pattern matching, not a guarantee.** It catches labelled secrets (`password: ...`, `token = ...`), common API key formats (OpenAI, Anthropic, GitHub, AWS, Stripe, Slack, Google and more), passwords in URLs, card numbers, phone numbers, emails, and Aadhaar/PAN/SSN numbers. It does **not** understand secrets written in a normal sentence, street addresses, or formats it has no pattern for. Keep real secrets in a password manager, not in your context.
+- **Redaction is pattern matching, not a guarantee.** It catches labelled secrets (`password: ...`, `token = ...`), common API key formats (OpenAI, Anthropic, GitHub, AWS, Stripe, Slack, Google and more), passwords in URLs, card numbers, phone numbers, emails, and Aadhaar/PAN/SSN numbers. It catches a few sentence shapes too ("the password for the vault is: ..."), but it does **not** understand most secrets written in a normal sentence, street addresses, or formats it has no pattern for. Keep real secrets in a password manager, not in your context.
 - Backups of changed files are kept in `~/.tellonce/backups/` (the last 20 per file), and each tool file's pre-Tell-Once copy in `~/.tellonce/originals/`. They can contain anything the original files contained, so they are readable only by you (on macOS and Linux).
 
 ## Known limits

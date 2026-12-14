@@ -10,6 +10,15 @@
 - Folder rules match whatever the letter case on macOS and Windows disks
 - Switching to per-project mode stops with a clear message, and keeps the old mode, if the global Claude file cannot be cleaned
 - A file Tell Once replaced on import is no longer read twice after `tellonce unsync` then `tellonce sync`, or after `tellonce projects chosen` then `tellonce projects all`: while it is untouched it is replaced again
+- A damaged `license.json` is reported instead of being replaced by a new trial, so a key is never lost to it
+- The Claude Code hook says why the context could not be loaded (for example a damaged config file) instead of staying silent
+- Sync skips a file it cannot back up or write with a clear reason; an imported file that could not be written is still replaced on the next sync instead of ending up with the text twice
+- `tellonce restore` only touches Tell Once's own files and backups, and undoing a file Tell Once created keeps text you added to it since
+- More secrets caught: a password named a few words before its value, a quoted password with no separator, `Authorization: Token` headers, short quoted values under labels like `client_secret`
+- `tellonce projects off` and `projects chosen` are refused when the Claude Code plugin is not installed, since Claude would otherwise lose the context everywhere
+- `tellonce private on --hours` refuses negative, zero, missing or over a month values
+- `~/.tellonce` is kept private (0700); a folder Tell Once may not write to is reported at once instead of as a busy lock after 15 seconds; an unexpected error no longer claims nothing was half-written
+- The Cursor rule's temp file is kept out of git with the rule itself
 - The full context copy for long contexts (`~/.tellonce/claude-context.md`) is deleted when it is no longer needed and by `tellonce unsync`
 - Code reorganized for contributors: the CLI commands live in `src/commands/`, and there is a CONTRIBUTING guide
 - License changed from MIT to FSL-1.1-MIT (Functional Source License). Each release becomes MIT two years after it comes out.
