@@ -235,20 +235,34 @@ function alive(pid) {
  * overwrite each other. A lock is only taken over when the process that holds it
  * is gone (or it is over 10 minutes old), and only our own lock is ever released.
  */
+let lockHeld = false;
+
 export function withLock(fn) {
+	// Re-entrant: code that already runs under the lock (a sync starting the trial clock) just runs.
+	if (lockHeld) return fn();
 	const lock = paths.lock();
 	fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 });
 	const me = `${process.pid}:${crypto.randomBytes(4).toString("hex")}`;
 	const deadline = Date.now() + 15000;
 	// Windows: a lock that is being deleted cannot be opened for a moment (EPERM/EBUSY).
 	// Every retry therefore pauses and counts against the deadline; never spin.
-	const BUSY = new Set(["EEXIST", "EPERM", "EBUSY", "EACCES"]);
+	// Elsewhere EACCES means a folder Tell Once may not write to, which waiting cannot fix.
+	const BUSY = new Set(
+		process.platform === "win32"
+			? ["EEXIST", "EPERM", "EBUSY", "EACCES"]
+			: ["EEXIST", "EBUSY"],
+	);
 	for (;;) {
 		try {
 			fs.writeFileSync(lock, me, { flag: "wx", mode: 0o600 });
 			break;
 		} catch (e) {
-			if (!BUSY.has(e.code)) throw e;
+			if (e.code === "EACCES" || e.code === "EPERM") {
+				if (!BUSY.has(e.code))
+					throw new UserError(
+						`Tell Once may not write to ${tildify(path.dirname(lock))}. Check the folder's permissions.`,
+					);
+			} else if (!BUSY.has(e.code)) throw e;
 		}
 		let holder = null;
 		let age = 0;
@@ -281,9 +295,11 @@ export function withLock(fn) {
 			);
 		sleep(20 + Math.floor(Math.random() * 40));
 	}
+	lockHeld = true;
 	try {
 		return fn();
 	} finally {
+		lockHeld = false;
 		try {
 			if (fs.readFileSync(lock, "utf8") === me) fs.unlinkSync(lock);
 		} catch {}

@@ -4,7 +4,14 @@
 // version for ChatGPT and Claude.ai) need a Solo key. The plan comes from the product the key was bought for.
 // Only syncing stops after the trial. Nothing is deleted and unsync always works.
 import os from "node:os";
-import { paths, readText, UserError, writeText } from "./util.js";
+import {
+	paths,
+	readText,
+	tildify,
+	UserError,
+	withLock,
+	writeText,
+} from "./util.js";
 
 export const TRIAL_DAYS = 30;
 const DAY_MS = 86_400_000;
@@ -47,23 +54,34 @@ export const BUY_URL = "https://nileshanand16.github.io/tellonce-site/#pricing";
  * @typedef {(url: string, init: object) => Promise<{ json: () => Promise<any> }>} FetchLike
  */
 
-/** @returns {LicenseState} */
+/**
+ * The saved licence state. A missing or empty file is a fresh start. A damaged file is an
+ * error and is never overwritten: treating it as empty would silently drop a paid key.
+ * @returns {LicenseState}
+ */
 export function readLicense() {
-	const raw = readText(paths.license());
-	if (raw == null) return {};
+	const file = paths.license();
+	const raw = readText(file);
+	if (raw == null || !raw.trim()) return {};
+	let data;
 	try {
-		const data = JSON.parse(raw);
-		return data && typeof data === "object" ? data : {};
+		data = JSON.parse(raw);
 	} catch {
-		return {};
+		data = null;
 	}
+	if (data && typeof data === "object" && !Array.isArray(data)) return data;
+	throw new UserError(
+		`${tildify(file)} is damaged, so Tell Once cannot tell your trial or key. Fix it by hand, or delete it and run tellonce activate YOUR-KEY again.`,
+	);
 }
 
 /** @param {LicenseState} state */
 function saveLicense(state) {
-	writeText(paths.license(), `${JSON.stringify(state, null, 2)}\n`, {
-		secure: true,
-	});
+	withLock(() =>
+		writeText(paths.license(), `${JSON.stringify(state, null, 2)}\n`, {
+			secure: true,
+		}),
+	);
 }
 
 /** Whole days from an ISO date to now, or Infinity for a missing or broken date. */
@@ -308,12 +326,14 @@ function triedRecently(state, now) {
  * @param {Partial<LicenseState>} changes
  */
 function saveRecheck(before, changes) {
-	const latest = readLicense();
-	if (latest.key !== before.key || latest.instanceId !== before.instanceId)
-		return latest;
-	const next = { ...latest, ...changes };
-	saveLicense(next);
-	return next;
+	return withLock(() => {
+		const latest = readLicense();
+		if (latest.key !== before.key || latest.instanceId !== before.instanceId)
+			return latest;
+		const next = { ...latest, ...changes };
+		saveLicense(next);
+		return next;
+	});
 }
 
 /**
