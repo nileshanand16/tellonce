@@ -139,6 +139,19 @@ function importEntry(config, file) {
 }
 
 /**
+ * The import list with `file` registered as imported with this exact content.
+ * @param {Array<{file: string, hash: string}>} imported
+ * @param {string} file
+ * @param {string} text
+ */
+function reimport(imported, file, text) {
+	return [
+		...(imported || []).filter((e) => !(e && samePath(e.file, file))),
+		{ file, hash: hash(text) },
+	];
+}
+
+/**
  * Plan (and optionally apply) a sync. Mutates config.imported (entries are used up once
  * the file has been replaced); the caller saves the config.
  * @returns {{ results: Array<{tool,label,file,status,error?}>, redactions, lines, text, configChanged }}
@@ -153,6 +166,7 @@ export function sync(
 	// Per-project mode: Claude Code reads ~/.claude/CLAUDE.md in every project, so the
 	// context leaves that file and the plugin hands it over per project instead.
 	const viaPlugin = claudeViaPlugin(config);
+	let configChanged = false;
 	if (viaPlugin) {
 		const cleaned = unsync(config, {
 			dryRun,
@@ -167,9 +181,9 @@ export function sync(
 				`Your context is still in ${tildify(stuck.file)}, which Claude Code reads in every project: ${stuck.error} Fix that file, then run the command again.`,
 			);
 		for (const r of cleaned) results.push({ ...r, tool: "claude" });
+		configChanged = cleaned.some((r) => r.restored);
 	} else if (!dryRun) removeFullContextCopy();
 	const state = loadState();
-	let configChanged = false;
 
 	const write = (file, after) => {
 		const real = realTarget(file);
@@ -360,6 +374,8 @@ export function unsync(
 				}
 				next = readText(original);
 				status = "restored to how it was before Tell Once";
+				// its text is still in context.md: the next sync replaces it again while it is untouched
+				if (!dryRun) config.imported = reimport(config.imported, f.file, next);
 			} else if (original === null && !after.trim()) {
 				del = true;
 				status = "deleted (Tell Once created it)";
@@ -379,7 +395,13 @@ export function unsync(
 				delete state.originals[real];
 				writeJson(paths.state(), state);
 			}
-			results.push({ label: f.label, file: f.file, status });
+			// restored: the import list changed, so the caller saves the config
+			results.push({
+				label: f.label,
+				file: f.file,
+				status,
+				restored: next !== after,
+			});
 		} catch (e) {
 			if (!(e instanceof UserError)) throw e;
 			results.push({

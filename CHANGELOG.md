@@ -9,6 +9,7 @@
 - New slash commands `/tellonce:project` and `/tellonce:context`; `tellonce status` shows whether the context is on in the current folder
 - Folder rules match whatever the letter case on macOS and Windows disks
 - Switching to per-project mode stops with a clear message, and keeps the old mode, if the global Claude file cannot be cleaned
+- A file Tell Once replaced on import is no longer read twice after `tellonce unsync` then `tellonce sync`, or after `tellonce projects chosen` then `tellonce projects all`: while it is untouched it is replaced again
 - The full context copy for long contexts (`~/.tellonce/claude-context.md`) is deleted when it is no longer needed and by `tellonce unsync`
 - Code reorganized for contributors: the CLI commands live in `src/commands/`, and there is a CONTRIBUTING guide
 - License changed from MIT to FSL-1.1-MIT (Functional Source License). Each release becomes MIT two years after it comes out.
