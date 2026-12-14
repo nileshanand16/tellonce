@@ -110,11 +110,15 @@ function gitExclude(projectDir, rel, add = true) {
 	const ex = path.join(gitDir, "info", "exclude");
 	const cur = readText(ex, "");
 	const lines = cur.split(/\r?\n/);
+	// the file, and the temp file a crash between write and rename could leave next to it
+	const patterns = [rel, `${rel}.tellonce-*.tmp`];
 	if (add) {
-		if (lines.includes(rel)) return true;
-		writeText(ex, `${cur + (cur && !cur.endsWith("\n") ? "\n" : "") + rel}\n`);
-	} else if (lines.includes(rel)) {
-		writeText(ex, lines.filter((l) => l !== rel).join("\n"));
+		const missing = patterns.filter((p) => !lines.includes(p));
+		if (!missing.length) return true;
+		const sep = cur && !cur.endsWith("\n") ? "\n" : "";
+		writeText(ex, `${cur}${sep}${missing.join("\n")}\n`);
+	} else if (patterns.some((p) => lines.includes(p))) {
+		writeText(ex, lines.filter((l) => !patterns.includes(l)).join("\n"));
 	}
 	return true;
 }
