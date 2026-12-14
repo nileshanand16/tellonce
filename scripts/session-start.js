@@ -56,9 +56,9 @@ try {
 			input = raw.trim() ? JSON.parse(raw) : {};
 		}
 	} catch {}
+	const { SESSION_ID } = await import("../src/sessions.js");
 	const session =
-		typeof input.session_id === "string" &&
-		/^[\w-]{1,100}$/.test(input.session_id)
+		typeof input.session_id === "string" && SESSION_ID.test(input.session_id)
 			? input.session_id
 			: null;
 	const { paths, readText } = await import("../src/util.js");

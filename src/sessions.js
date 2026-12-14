@@ -4,6 +4,8 @@ import fs from "node:fs";
 import { paths, readJson, writeJson } from "./util.js";
 
 const DEFAULT_HOURS = 24;
+/** A Claude Code session id as Tell Once accepts it: letters, digits, _ and -, at most 100. */
+export const SESSION_ID = /^[\w-]{1,100}$/;
 
 function load() {
 	const p = readJson(paths.sessions(), {});

@@ -10,7 +10,7 @@ import {
 	saveConfig,
 	targetPath,
 } from "../config.js";
-import { sessionOff, setSessionOff } from "../sessions.js";
+import { SESSION_ID, sessionOff, setSessionOff } from "../sessions.js";
 import {
 	exists,
 	expandHome,
@@ -23,8 +23,6 @@ import {
 } from "../util.js";
 import { c } from "./output.js";
 import { doSync } from "./shared.js";
-
-const SESSION_ID = /^[\w-]{1,100}$/;
 
 function folderArg(dirArg) {
 	const d = path.resolve(expandHome(dirArg || process.cwd()));

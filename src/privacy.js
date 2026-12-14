@@ -3,7 +3,8 @@
 import fs from "node:fs";
 import { paths, readJson, writeJson } from "./util.js";
 
-const DEFAULT_HOURS = 12;
+/** How long private mode lasts when no --hours is given. */
+export const DEFAULT_PRIVATE_HOURS = 12;
 
 function load() {
 	const p = readJson(paths.privateFlag(), {});
@@ -42,7 +43,7 @@ export function setPrivate(
 	on,
 	{
 		session = process.env.TELLONCE_SESSION,
-		hours = DEFAULT_HOURS,
+		hours = DEFAULT_PRIVATE_HOURS,
 		all = false,
 	} = {},
 ) {

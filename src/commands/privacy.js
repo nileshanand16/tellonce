@@ -1,16 +1,34 @@
 // Privacy, undo and tool choice: private, restore, targets.
 import { loadConfig, saveConfig, targetPath } from "../config.js";
-import { privateStatus, setPrivate } from "../privacy.js";
+import {
+	DEFAULT_PRIVATE_HOURS,
+	privateStatus,
+	setPrivate,
+} from "../privacy.js";
 import { listOps, restoreOp } from "../restore.js";
 import { paths, realTarget, shortId, tildify, UserError } from "../util.js";
 import { c, when } from "./output.js";
 import { sessionFlag } from "./shared.js";
 
-const DEFAULT_PRIVATE_HOURS = 12;
 const RECENT_CHANGES_SHOWN = 15;
 
 const scopeText = (scope) =>
 	scope === "all" ? "everywhere" : "for this session";
+
+/** Longest private mode one command can set: a month. */
+const MAX_PRIVATE_HOURS = 24 * 31;
+
+/** The --hours value, or the default. A negative, zero or huge number is a mistake, not a choice. */
+function privateHours(raw) {
+	if (raw === undefined) return DEFAULT_PRIVATE_HOURS;
+	// "--hours" with nothing after it (or "--hours -5", read as another flag) arrives as true
+	const hours = raw === true ? Number.NaN : Number(raw);
+	if (!Number.isFinite(hours) || hours <= 0 || hours > MAX_PRIVATE_HOURS)
+		throw new UserError(
+			`--hours must be a number above 0 and at most ${MAX_PRIVATE_HOURS} (31 days).`,
+		);
+	return hours;
+}
 
 function privateMode({ args, flags }) {
 	const sub = args[0] || "status";
@@ -18,7 +36,7 @@ function privateMode({ args, flags }) {
 	const opts = {
 		session,
 		all: !!flags.all,
-		hours: Number(flags.hours) || DEFAULT_PRIVATE_HOURS,
+		hours: privateHours(flags.hours),
 	};
 	if (sub === "on") {
 		const r = setPrivate(true, opts);
