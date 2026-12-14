@@ -143,7 +143,9 @@ function sync({ flags }) {
 }
 
 function unsync({ flags }) {
-	const results = unsyncFiles(loadConfig(), { dryRun: !!flags["dry-run"] });
+	const config = loadConfig();
+	const results = unsyncFiles(config, { dryRun: !!flags["dry-run"] });
+	if (results.some((r) => r.restored)) saveConfig(config);
 	if (!results.length)
 		console.log("Nothing to undo: no tool files contain a Tell Once block.");
 	for (const r of results) {

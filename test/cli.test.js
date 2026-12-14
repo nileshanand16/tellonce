@@ -377,6 +377,31 @@ test("review #1: a hand edit after unsync is never wiped by a later sync", () =>
 	assert.match(s.read(".claude/CLAUDE.md"), /My new hand-written rule/);
 });
 
+test("sync after unsync replaces an untouched imported file again, so nothing is read twice", () => {
+	const s = sandbox();
+	fs.writeFileSync(s.p(".claude/CLAUDE.md"), "# Style\n- British spelling\n");
+	s.run("init");
+	s.run("sync");
+	assert.equal(s.run("unsync").status, 0);
+	assert.equal(s.run("sync").status, 0);
+	const f = s.read(".claude/CLAUDE.md");
+	assert.equal(f.match(/British spelling/g)?.length, 1, f);
+	assert.equal(s.run("unsync").status, 0);
+	assert.equal(s.read(".claude/CLAUDE.md"), "# Style\n- British spelling\n");
+});
+
+test("projects chosen then all does not leave the imported text in the global Claude file twice", () => {
+	const s = sandbox();
+	fs.writeFileSync(s.p(".claude/CLAUDE.md"), "# Style\n- British spelling\n");
+	s.run("init");
+	s.run("sync");
+	assert.equal(s.run("projects", "chosen").status, 0);
+	assert.equal(s.read(".claude/CLAUDE.md"), "# Style\n- British spelling\n");
+	assert.equal(s.run("projects", "all").status, 0);
+	const f = s.read(".claude/CLAUDE.md");
+	assert.equal(f.match(/British spelling/g)?.length, 1, f);
+});
+
 test("review #1b: editing an imported file before the first sync keeps the edit", () => {
 	const s = sandbox();
 	fs.writeFileSync(s.p(".claude/CLAUDE.md"), "# Style\n- British spelling\n");
