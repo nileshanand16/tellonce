@@ -469,3 +469,14 @@ test("security MEDIUM-9: big files stay fast and never overflow the stack", () =
 	assert.doesNotThrow(() => render(huge));
 	assert.ok(Date.now() - t < 5000);
 });
+
+test("secret findings use 'an' before names that start with a vowel sound", () => {
+	const aws = check(
+		"# My rules\n- AWS key AKIAIOSFODNN7EXAMPLE\n",
+	).findings.find((f) => f.type === "secret");
+	assert.match(aws.message, /^An AWS key /);
+	const github = check(
+		"# My rules\n- token ghp_abcdefghijklmnopqrstuvwxyzABCDEFGHIJ\n",
+	).findings.find((f) => f.type === "secret");
+	assert.match(github.message, /^A GitHub token /);
+});
