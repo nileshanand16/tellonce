@@ -11,7 +11,7 @@ import {
 import { privateStatus } from "../privacy.js";
 import { render, renderShort } from "../render.js";
 import { hasBlock, needsSync } from "../sync.js";
-import { exists, paths, readText, tildify, UserError } from "../util.js";
+import { exists, paths, readText, tildify } from "../util.js";
 import { c, countLevels, printFindings, VERSION } from "./output.js";
 import {
 	assertAppsAllowed,
