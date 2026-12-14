@@ -104,6 +104,8 @@ const PERSONAL = [
 const CLEAN = [
 	"Use a password manager",
 	"my password manager is 1Password",
+	"the password for work is 1Password",
+	"the password for the bank is in Bitwarden",
 	"the password for wifi is on the fridge",
 	"the password policy is strict",
 	'shortcut key: "Cmd+K"',

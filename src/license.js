@@ -343,7 +343,14 @@ function saveRecheck(before, changes) {
  */
 export async function refreshIfDue(options = {}) {
 	const { fetchImpl = globalThis.fetch, now = new Date() } = options;
-	const state = readLicense();
+	let state;
+	try {
+		state = readLicense();
+	} catch (e) {
+		// a damaged file is reported by the sync that needs it; commands that only read go on
+		if (e instanceof UserError) return {};
+		throw e;
+	}
 	if (!state.key) return state;
 	const status = licenseStatus(state, now);
 	if (status.kind === "licensed" && !status.needsRecheck) return state;
