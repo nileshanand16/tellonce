@@ -1060,3 +1060,71 @@ test("a read-only imported file is skipped and still replaced once it can be wri
 	const f = s.read(".claude/CLAUDE.md");
 	assert.equal(f.match(/British spelling/g)?.length, 1, f);
 });
+
+test("restore only touches Tell Once files and backups, even with an edited index", () => {
+	const s = sandbox();
+	s.run("init", "--no-discover");
+	const victim = path.join(s.root, "victim.txt");
+	fs.writeFileSync(victim, "keep me");
+	const outsideBackup = path.join(s.root, "evil-backup.md");
+	fs.writeFileSync(outsideBackup, "evil");
+	const index = path.join(s.root, "tl", "backups", "index.json");
+	fs.mkdirSync(path.dirname(index), { recursive: true });
+	const op = "2026-12-13T00:00:00.000Z#sync#abcdef";
+	fs.writeFileSync(
+		index,
+		JSON.stringify([
+			{
+				op,
+				file: victim,
+				time: "2026-12-13T00:00:00.000Z",
+				existed: false,
+				backup: null,
+			},
+			{
+				op,
+				file: s.p(".claude/CLAUDE.md"),
+				time: "2026-12-13T00:00:00.000Z",
+				existed: true,
+				backup: outsideBackup,
+			},
+		]),
+	);
+	const r = s.run("restore", "abcdef", "--force");
+	assert.equal(
+		fs.readFileSync(victim, "utf8"),
+		"keep me",
+		"a file Tell Once never managed is not deleted",
+	);
+	assert.doesNotMatch(
+		fs.existsSync(s.p(".claude/CLAUDE.md")) ? s.read(".claude/CLAUDE.md") : "",
+		/evil/,
+		"a backup outside the backups folder is never used",
+	);
+	assert.match(r.stdout, /not a file Tell Once manages/);
+	assert.match(r.stdout, /outside the backups folder/);
+});
+
+test("restore of a file Tell Once created keeps text the user added since", () => {
+	const s = sandbox({ tools: [".claude", ".gemini"] });
+	s.run("init", "--no-discover");
+	s.run("targets", "enable", "gemini");
+	s.run("sync");
+	const gemini = s.p(".gemini/GEMINI.md");
+	assert.ok(fs.existsSync(gemini));
+	fs.appendFileSync(gemini, "\n# Mine\n- my own note\n");
+	const op = [
+		...s
+			.run("restore")
+			.stdout.matchAll(/^\s+([0-9a-f]{6})\s+\S+\s+\S+\s+(\w+)\s+(.*)$/gm),
+	].find((m) => m[2] === "sync" || /GEMINI/.test(m[3]));
+	assert.ok(op, "the sync that created GEMINI.md is listed");
+	assert.equal(s.run("restore", op[1], "--force").status, 0);
+	assert.ok(
+		fs.existsSync(gemini),
+		"the file is kept because the user wrote in it",
+	);
+	const left = fs.readFileSync(gemini, "utf8");
+	assert.match(left, /my own note/);
+	assert.doesNotMatch(left, /tellonce:start/);
+});
