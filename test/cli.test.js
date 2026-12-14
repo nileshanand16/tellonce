@@ -34,16 +34,16 @@ function sandbox({ tools = [".claude", ".codex"] } = {}) {
 	return { root, home, env, run, p, read, ctx };
 }
 
-/** A working Pro key on this computer, checked today, so nothing goes online. */
+/** A working Solo key on this computer, checked today, so nothing goes online. */
 function proKey(s) {
 	fs.mkdirSync(path.join(s.root, "tl"), { recursive: true });
 	fs.writeFileSync(
 		path.join(s.root, "tl", "license.json"),
 		JSON.stringify({
-			key: "TEST-PRO-KEY-0001",
+			key: "TEST-SOLO-KEY-0001",
 			instanceId: "1",
 			status: "active",
-			plan: "pro",
+			plan: "solo",
 			checkedAt: new Date().toISOString(),
 		}),
 	);
@@ -905,7 +905,7 @@ test("after the trial the session hook stops handing over the context and says w
 	assert.match(out, /syncing is paused/);
 });
 
-test("trial and Personal cover terminal tools only: Cursor and the short version need Pro", () => {
+test("trial and Terminal cover terminal tools only: Cursor and the short version need Solo", () => {
 	const s = sandbox();
 	s.run("init", "--no-discover");
 	s.run("add", "rules", "Prefer TypeScript", "--no-sync");
@@ -913,7 +913,7 @@ test("trial and Personal cover terminal tools only: Cursor and the short version
 	fs.mkdirSync(proj);
 	const r = s.run("sync", "--project", proj);
 	assert.equal(r.status, 1, "an explicit project that was skipped is an error");
-	assert.match(r.stdout, /Cursor \(proj\): Cursor needs the Pro plan/);
+	assert.match(r.stdout, /Cursor \(proj\): Cursor needs the Solo plan/);
 	assert.match(
 		s.read(".claude/CLAUDE.md"),
 		/Prefer TypeScript/,
@@ -927,37 +927,37 @@ test("trial and Personal cover terminal tools only: Cursor and the short version
 	assert.equal(ex.status, 1);
 	assert.match(
 		ex.stderr,
-		/short version for ChatGPT and Claude\.ai needs the Pro plan/,
+		/short version for ChatGPT and Claude\.ai needs the Solo plan/,
 	);
-	assert.match(s.run("license").stdout, /Apps and editors need Pro/);
+	assert.match(s.run("license").stdout, /Apps and editors need Solo/);
 
-	// A Personal key behaves the same; a Pro key unlocks both.
+	// A Terminal key behaves the same; a Solo key unlocks both.
 	fs.writeFileSync(
 		path.join(s.root, "tl", "license.json"),
 		JSON.stringify({
 			key: "TEST-PERS-KEY-0001",
 			instanceId: "1",
 			status: "active",
-			plan: "personal",
+			plan: "terminal",
 			checkedAt: new Date().toISOString(),
 		}),
 	);
 	assert.equal(s.run("export", "--short").status, 1);
-	assert.match(s.run("license").stdout, /Licensed: Personal plan/);
+	assert.match(s.run("license").stdout, /Licensed: Terminal plan/);
 	proKey(s);
 	assert.equal(s.run("sync", "--project", proj).status, 0);
 	assert.ok(fs.existsSync(path.join(proj, ".cursor/rules/tellonce.mdc")));
 	assert.equal(s.run("export", "--short").status, 0);
-	assert.match(s.run("license").stdout, /Licensed: Pro plan/);
+	assert.match(s.run("license").stdout, /Licensed: Solo plan/);
 
-	// Back to Personal: the project stays remembered but is skipped; unsync still cleans it up.
+	// Back to Terminal: the project stays remembered but is skipped; unsync still cleans it up.
 	fs.writeFileSync(
 		path.join(s.root, "tl", "license.json"),
 		JSON.stringify({
 			key: "TEST-PERS-KEY-0001",
 			instanceId: "1",
 			status: "active",
-			plan: "personal",
+			plan: "terminal",
 			checkedAt: new Date().toISOString(),
 		}),
 	);
@@ -967,7 +967,7 @@ test("trial and Personal cover terminal tools only: Cursor and the short version
 		0,
 		"remembered projects are skipped quietly, not an error",
 	);
-	assert.match(again.stdout, /needs the Pro plan/);
+	assert.match(again.stdout, /needs the Solo plan/);
 	assert.match(
 		again.stdout,
 		/no longer updated\. tellonce unsync removes them/,
@@ -976,7 +976,7 @@ test("trial and Personal cover terminal tools only: Cursor and the short version
 	assert.ok(!fs.existsSync(path.join(proj, ".cursor/rules/tellonce.mdc")));
 });
 
-test("a lapsed Pro key is told to renew, not that it needs Pro", () => {
+test("a lapsed Solo key is told to renew, not that it needs Solo", () => {
 	const s = sandbox();
 	s.run("init", "--no-discover");
 	proKey(s);
@@ -986,15 +986,18 @@ test("a lapsed Pro key is told to renew, not that it needs Pro", () => {
 	const r = s.run("export", "--short");
 	assert.equal(r.status, 1);
 	assert.match(r.stderr, /no longer active/);
-	assert.doesNotMatch(r.stderr, /needs the Pro plan/);
+	assert.doesNotMatch(r.stderr, /needs the Solo plan/);
 });
 
-test("a key saved before plans existed is told how to pick up Pro", () => {
+test("a key saved before plans existed is told how to pick up Solo", () => {
 	const s = sandbox();
 	s.run("init", "--no-discover");
 	proKey(s);
 	const file = path.join(s.root, "tl", "license.json");
 	const { plan, ...old } = JSON.parse(fs.readFileSync(file, "utf8"));
 	fs.writeFileSync(file, JSON.stringify(old));
-	assert.match(s.run("license").stdout, /Bought Pro\? Run tellonce deactivate/);
+	assert.match(
+		s.run("license").stdout,
+		/Bought Solo\? Run tellonce deactivate/,
+	);
 });

@@ -26,21 +26,21 @@ function trialEnd(state) {
 	});
 }
 
-/** "Pro plan" or "Personal plan"; keys saved before plans existed count as Personal. */
+/** "Solo plan" or "Terminal plan"; keys saved before plans existed count as Terminal. */
 function planLabel(state) {
-	return `${state.plan === "pro" ? PLAN_LABELS.pro : PLAN_LABELS.personal} plan`;
+	return `${state.plan === "solo" ? PLAN_LABELS.solo : PLAN_LABELS.terminal} plan`;
 }
 
 /** What the plan covers, in one line. */
 function coverage(state) {
-	if (state.plan === "pro")
+	if (state.plan === "solo")
 		return "Terminal tools, Cursor and the short version for ChatGPT and Claude.ai.";
 	const line =
-		"Terminal tools: Claude Code, Codex and Gemini CLI. Apps and editors need Pro.";
+		"Terminal tools: Claude Code, Codex and Gemini CLI. Apps and editors need Solo.";
 	// Keys activated before plans existed have no plan saved; activating again reads it.
-	return state.plan === "personal"
+	return state.plan === "terminal"
 		? line
-		: `${line} Bought Pro? Run tellonce deactivate, then tellonce activate YOUR-KEY.`;
+		: `${line} Bought Solo? Run tellonce deactivate, then tellonce activate YOUR-KEY.`;
 }
 
 function ago(days) {
@@ -57,7 +57,7 @@ async function license() {
 		const days = status.daysLeft === 1 ? "1 day" : `${status.daysLeft} days`;
 		console.log(`${c.bold("Trial")}: ${days} left (ends ${trialEnd(state)}).`);
 		console.log(
-			"Covers terminal tools: Claude Code, Codex and Gemini CLI. Apps and editors need Pro.",
+			"Covers terminal tools: Claude Code, Codex and Gemini CLI. Apps and editors need Solo.",
 		);
 		console.log(
 			c.dim(`Get a key at ${BUY_URL}, then run: tellonce activate YOUR-KEY`),
