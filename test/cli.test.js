@@ -375,7 +375,7 @@ test("session-start hook: session id, private notice, never fails", () => {
 	assert.equal(r.status, 0, "even a broken config must not break the session");
 	assert.match(r.stdout, /Tell Once could not load the user's context/);
 	assert.match(r.stdout, /config\.json is not valid JSON/);
-	assert.match(r.stdout, /tellonce status/);
+	assert.match(r.stdout, /tellonce sync/);
 });
 
 test("session-start hook: a damaged licence file is reported, not reset", () => {
@@ -390,7 +390,17 @@ test("session-start hook: a damaged licence file is reported, not reset", () => 
 	});
 	assert.equal(r.status, 0);
 	assert.match(r.stdout, /license\.json is damaged/);
+	assert.match(
+		r.stdout,
+		/Tell Once is active/,
+		"the rest of the hook still runs",
+	);
+	assert.doesNotMatch(r.stdout, /\.\./, "no double full stop");
 	assert.equal(fs.readFileSync(lic, "utf8"), "{ damaged");
+	const list = s.run("projects");
+	assert.equal(list.status, 0, "listing projects needs no licence");
+	assert.match(list.stdout, /every project/);
+	assert.match(s.run("sync").stderr, /license\.json is damaged/);
 });
 
 const posix = process.platform !== "win32";

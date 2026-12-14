@@ -38,12 +38,20 @@ function contextBlock(
 }
 
 /** One line for Claude when the hook cannot do its job, with the reason and the next step. */
-function failureNotice(e) {
-	const reason = Array.from(String(e?.message ?? e ?? "unknown error"))
+async function failureNotice(e) {
+	let reason = Array.from(String(e?.message ?? e ?? "unknown error"))
 		.filter((ch) => ch >= " " && ch !== "\u007f")
 		.join("")
-		.slice(0, 300);
-	return `Tell Once could not load the user's context this session: ${reason}. Tell the user once, briefly, and suggest running \`tellonce status\` in a terminal to see what is wrong.`;
+		.slice(0, 300)
+		.replace(/[.\s]+$/, "");
+	try {
+		// an error message can quote a line of the context: never hand a secret to Claude
+		const { redactLine } = await import("../src/secrets.js");
+		reason = redactLine(reason).text;
+	} catch {
+		reason = "an internal error";
+	}
+	return `Tell Once could not load the user's context this session: ${reason}. Tell the user once, briefly, and suggest running \`tellonce sync\` in a terminal, which shows the same problem and how to fix it.`;
 }
 
 let result = "";
@@ -116,7 +124,15 @@ try {
 			"../src/license.js"
 		);
 		const now = new Date();
-		const licence = licenseStatus(currentLicense(now), now);
+		// a damaged licence file must not cost the user their context: say so and go on
+		let licence = { canSync: true };
+		try {
+			licence = licenseStatus(currentLicense(now), now);
+		} catch (e) {
+			out.push(
+				`Tell Once has a problem with its licence file. Tell the user once, briefly: ${e.message}`,
+			);
+		}
 		if (!licence.canSync)
 			out.push(
 				`Tell Once syncing is paused. Tell the user once, briefly: ${blockedMessage(licence)}`,
@@ -166,7 +182,7 @@ try {
 } catch (e) {
 	// A broken hook must never break the session, but it must not fail silently either:
 	// without this line Claude would just have no context and nobody would know why.
-	result = `${failureNotice(e)}\n`;
+	result = `${await failureNotice(e)}\n`;
 }
 // Exit only after the output is flushed: writes to a pipe can finish later, and an
 // immediate process.exit() cut long output short (seen on macOS with Node 18 and 20).

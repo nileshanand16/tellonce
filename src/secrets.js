@@ -52,7 +52,7 @@ const LOOSE =
 const AWS_SECRET = /(?<![A-Za-z0-9/+])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])/g;
 
 const NOT_VALUES =
-	/^(redacted|\[redacted\]|none|n\/?a|null|empty|xxx+|\*+|\.{3}|<.*>|manager|reset|protected|required|less|less\.?)$/i;
+	/^(redacted|\[redacted\]|none|n\/?a|null|empty|xxx+|\*+|\.{3}|<.*>|manager|reset|protected|required|less|less\.?|1password|bitwarden|lastpass|dashlane|keepass(?:xc)?|keychain|proton ?pass|nordpass)$/i;
 
 const TOKENS = [
 	{ name: "Anthropic key", re: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
