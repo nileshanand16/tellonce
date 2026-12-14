@@ -1,5 +1,10 @@
 # Tell Once
 
+[![test](https://github.com/nileshanand16/tellonce/actions/workflows/test.yml/badge.svg)](https://github.com/nileshanand16/tellonce/actions/workflows/test.yml)
+[![License: FSL-1.1-MIT](https://img.shields.io/badge/license-FSL--1.1--MIT-blue)](LICENSE)
+![Node 18+](https://img.shields.io/badge/node-%3E%3D18-brightgreen)
+![Zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)
+
 **Tell your AI once. Every tool remembers.**
 
 You tell Claude Code how you write. Then Codex. Then Cursor. Then you paste it into ChatGPT. Then something changes and you fix it in four places.
@@ -12,14 +17,25 @@ Tell Once keeps it in **one plain markdown file on your laptop** and writes it i
 - **Private mode.** Mark a session off the record and nothing from it is saved.
 - **Undo everything.** Every change is backed up. `tellonce restore` undoes one; `tellonce unsync` takes Tell Once out completely and puts your original files back.
 
+Free for 30 days in the terminal, no card needed. See [Trial and licence key](#trial-and-licence-key).
+
 ## Requirements
 
 Node.js 18 or newer (`node --version`). macOS, Linux and Windows.
 
 ## Install
 
+**Terminal (Claude Code, Codex, Gemini CLI):**
+
 ```sh
 npm install -g tellonce
+```
+
+**Claude Code plugin** (adds ask-before-save, slash commands and per-project control; includes the CLI):
+
+```
+/plugin marketplace add nileshanand16/tellonce
+/plugin install tellonce@tellonce
 ```
 
 Or from source: `git clone https://github.com/nileshanand16/tellonce && cd tellonce && npm link` (no dependencies to install).
@@ -151,6 +167,19 @@ tellonce edit | path | version | help
 - Private mode for a single session needs the plugin (it knows the session id). From a terminal, `tellonce private on` covers everything.
 - Claude Code on the web and other cloud sessions do not see your laptop's files.
 
+## Troubleshooting
+
+| You see | What to do |
+| --- | --- |
+| `... license.json is damaged` | Fix the file by hand, or delete it and run `tellonce activate YOUR-KEY` again. Your context and your tools are not touched. |
+| `... is not valid JSON` | A Tell Once settings file in `~/.tellonce/` was edited by hand. Fix it or delete it; Tell Once starts it fresh. |
+| `Choosing projects for Claude Code needs the Tell Once plugin` | Install the plugin (see [Install](#install)), then run the command again. Nothing was changed. |
+| Claude says *Tell Once could not load the user's context* | Run `tellonce sync` in a terminal. It shows the same problem and how to fix it. |
+| `... is read-only, so Tell Once left it alone` | Make the file writable, then run `tellonce sync`. The other tools were still updated. |
+| `Another tellonce command is running` | Wait a moment and try again. A lock left by a crashed command is cleared on its own. |
+
+Anything else: run `tellonce status`, and open an issue with what it prints (it never shows your secrets).
+
 ## Uninstall
 
 ```sh
@@ -159,14 +188,7 @@ npm uninstall -g tellonce
 rm -rf ~/.tellonce           # only if you also want your context file and backups gone
 ```
 
-## Development
-
-```sh
-npm install      # dev tools only (Biome, TypeScript); the CLI itself has no dependencies
-npm run check    # typecheck, lint and all tests
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out and the rules every change follows.
+In Claude Code, also run `/plugin uninstall tellonce@tellonce` if you installed the plugin.
 
 ## Trial and licence key
 
@@ -189,7 +211,16 @@ and `tellonce export --short` explains the same. Files Tell Once already wrote s
 - `tellonce deactivate` frees this computer so the key can move to another one.
 
 Only the key, a label like "Tell Once CLI (darwin)" and an activation id are sent to the licence server.
-Never your context file.
+Never your context file. Prices and plans: [Tell Once pricing](https://nileshanand16.github.io/tellonce-site/#pricing).
+
+## Development
+
+```sh
+npm install      # dev tools only (Biome, TypeScript); the CLI itself has no dependencies
+npm run check    # typecheck, lint and all tests
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how the code is laid out and the rules every change follows. Found a security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
