@@ -64,7 +64,8 @@ and `BUY_URL` must point at the site's live `#pricing` section.
 - Must stay green on Windows too (paths, CRLF, EPERM/EBUSY on locks).
 
 ## Conventions
-- Commits: one plain-English sentence describing the change, often listing several fixes
-  separated by commas or semicolons. No Conventional Commits prefixes.
+- Commits: a short title (at most 72 characters, plain English, no Conventional Commits
+  prefix, no full stop), a blank line, then a bullet list of what changed and why.
+  One logical change per commit.
 - Every change goes on its own branch and reaches `main` through a pull request with green CI.
 - Never commit real context files: `context.md`, `*_CONTEXT.md`, `CLAUDE.md` and `.claude/` are gitignored.
