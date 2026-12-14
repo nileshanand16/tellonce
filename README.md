@@ -12,7 +12,7 @@ You tell Claude Code how you write. Then Codex. Then Cursor. Then you paste it i
 Tell Once keeps it in **one plain markdown file on your laptop** and writes it into each tool's own format.
 
 - **Local only.** No server, no account, no telemetry. Your file never leaves your machine through Tell Once. The only thing that goes online is a licence key check.
-- **Asks before saving.** In Claude Code, when you mention something lasting ("no dashes in my writing"), Claude asks *Save to your context? Yes / No / Edit*. Nothing is written without a yes.
+- **Asks before saving.** In Claude Code, when you mention something lasting ("answer with code first"), Claude asks *Save to your context? Yes / No / Edit*. Nothing is written without a yes.
 - **Health check.** Warns when the file is too long for AI tools to follow, when dates have passed, when two rules contradict each other, and when a password, key, phone number or email is about to reach an AI.
 - **Private mode.** Mark a session off the record and nothing from it is saved.
 - **Undo everything.** Every change is backed up. `tellonce restore` undoes one; `tellonce unsync` takes Tell Once out completely and puts your original files back.
@@ -52,8 +52,8 @@ tellonce sync      # writes it into every tool
 Change something once, and every tool has it:
 
 ```sh
-tellonce replace "4.7 years" "5 years"
-tellonce add rules "No dashes in my writing"
+tellonce replace "Node 18" "Node 20"
+tellonce add rules "Answer with code first, then explain"
 ```
 
 ## Where it syncs
@@ -74,19 +74,19 @@ A tool is switched on when its folder exists. Change it with `tellonce targets e
 
 ```markdown
 # About me
-- Product designer, 5 years, B2B SaaS
+- Backend developer, works mostly in Go and Postgres
 
 # My rules
-- No dashes in my writing
+- Answer with code first, then explain
 - British spelling
 
 # Projects
-- Portfolio site: Next.js on Vercel
+- Invoice service: Go API on Fly.io, runs on Node 18 tooling
 
 # Decisions
-- 2026-12-13: Postgres over Mongo for billing, because reporting needs joins
+- 2026-12-13: Postgres over Mongo for invoices, because reporting needs joins
 
-# Job search (private)
+# Health (private)
 - Never synced.
 ```
 
@@ -163,7 +163,7 @@ tellonce edit | path | version | help
 ## Known limits
 
 - Every synced line is loaded into every session of every tool. Keep the file short; `check` warns above 200 lines or about 4,000 tokens. Token counts are estimates.
-- Stale-date and conflict detection are heuristics. They catch the common cases ("interview on 27 Nov", "never X" vs "use X"), not every one.
+- Stale-date and conflict detection are heuristics. They catch the common cases ("demo on 27 Nov", "never X" vs "use X"), not every one.
 - Private mode for a single session needs the plugin (it knows the session id). From a terminal, `tellonce private on` covers everything.
 - Claude Code on the web and other cloud sessions do not see your laptop's files.
 

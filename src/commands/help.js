@@ -12,7 +12,7 @@ ${c.bold("Start")}
 
 ${c.bold("Change your context")}
   tellonce add <section> "<fact>" [--stdin]            Sections: about, rules, projects, decisions (or an existing section title)
-  tellonce replace "<old>" "<new>" [--dry-run]         Change text everywhere it appears, e.g. "4.7 years" "5 years"
+  tellonce replace "<old>" "<new>" [--dry-run]         Change text everywhere it appears, e.g. "Node 18" "Node 20"
   tellonce remove "<text>"                             Delete the one line containing this text
   tellonce edit                                        Open the file in your editor
   (add, replace and remove sync automatically; pass --no-sync to skip)

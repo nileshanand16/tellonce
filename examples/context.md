@@ -1,37 +1,37 @@
 <!--
-  Example tellonce file. All details are made up.
+  Example Tell Once file. Every detail is made up.
 -->
 
 # About me
 
-- Priya, product designer, 5 years in B2B SaaS
-- Based in Bengaluru, works in English, replies in short paragraphs
-- Support email: priya@example.com <!-- allow -->
+- Alex, backend developer, works mostly in Go and Postgres
+- Writes in English, likes short answers
+- Team contact: team@example.com <!-- allow -->
 
 # My rules
 
-- No dashes in my writing. Use commas or full stops.
+- Answer with code first, then explain
 - British spelling
-- Prefer Figma for design, Linear for tasks, Notion for docs
-- When writing code: TypeScript, no default exports
+- Tests use the standard library only, no frameworks
+- When writing TypeScript: no default exports
 
 # Projects
 
-## Portfolio
-- Next.js site on Vercel, case studies in MDX
-- Design review with mentor on 20 Jan (until 2027-01-20)
+## Invoice service
+- Go API on Fly.io, Postgres on Neon
+- Load test before the demo on 20 Jan (until 2027-01-20)
 
-## Billing dashboard
-- Redesign for a fintech client, ships in Q1
+## Admin dashboard
+- React and Vite, ships in Q1
 
 # Decisions
 
-- 2026-12-01: Postgres over Mongo for the billing service, because reporting needs joins
-- 2026-12-10: Case studies lead with the outcome number, then the process
+- 2026-12-01: Postgres over Mongo for invoices, because reporting needs joins
+- 2026-12-10: Every endpoint returns the same error shape
 
-# Job search (private)
+# Health (private)
 
-- Never synced. Notes on companies and interview prep live here.
+- Never synced. Anything personal you want to keep here stays on your computer.
 
 <!-- private -->
 - Anything in here is never synced either.

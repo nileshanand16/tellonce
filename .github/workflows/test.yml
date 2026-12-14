@@ -46,9 +46,9 @@ jobs:
         run: |
           mkdir -p "$TELLONCE_USER_HOME/.claude"
           node bin/tellonce init --no-discover
-          node bin/tellonce add rules "No dashes in my writing"
+          node bin/tellonce add rules "No semicolons in my writing"
           node bin/tellonce check
-          grep -q "No dashes" "$TELLONCE_USER_HOME/.claude/CLAUDE.md"
+          grep -q "No semicolons" "$TELLONCE_USER_HOME/.claude/CLAUDE.md"
           echo '{"session_id":"smoke"}' | node scripts/session-start.js | grep -q "Tell Once is active"
           node bin/tellonce restore | grep -q "add"
           node bin/tellonce unsync
