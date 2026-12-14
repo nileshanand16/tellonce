@@ -1134,3 +1134,15 @@ test("restore of a file Tell Once created keeps text the user added since", () =
 	assert.match(left, /my own note/);
 	assert.doesNotMatch(left, /tellonce:start/);
 });
+
+test("private --hours must be a sensible number of hours", () => {
+	const s = sandbox();
+	s.run("init", "--no-discover");
+	for (const bad of ["-5", "0", "abc", "100000"]) {
+		const r = s.run("private", "on", "--hours", bad);
+		assert.equal(r.status, 1, bad);
+		assert.match(r.stderr, /--hours must be a number above 0/, bad);
+	}
+	assert.equal(s.run("private", "on", "--hours", "2").status, 0);
+	assert.match(s.run("private", "status").stdout, /on/i);
+});
