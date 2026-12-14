@@ -95,6 +95,12 @@ function projects({ args }) {
 	const [action, dirArg] = args;
 	const wasPlugin = claudeViaPlugin(config);
 	if (applyProjectsAction(config, action, dirArg)) {
+		// without the plugin nothing would hand the context over per project, so Claude
+		// would lose it everywhere, not only in the folder being switched off
+		if (!wasPlugin && claudeViaPlugin(config) && pluginInstalled() === false)
+			throw new UserError(
+				"Choosing projects for Claude Code needs the Tell Once plugin, which does not look installed. Without it Claude would get your context in no project at all. In Claude Code run /plugin marketplace add nileshanand16/tellonce and /plugin install tellonce@tellonce, then run this again. Nothing was changed.",
+			);
 		const ctx = readText(paths.context());
 		// moving between the global file and per project: apply it first, and save the
 		// new mode only when that worked

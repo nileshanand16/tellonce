@@ -10,10 +10,18 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BIN = path.join(ROOT, "bin", "tellonce");
 const HOOK = path.join(ROOT, "scripts", "session-start.js");
 
-function sandbox({ tools = [".claude", ".codex"] } = {}) {
+function sandbox({ tools = [".claude", ".codex"], plugin = true } = {}) {
 	const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tl-")));
 	const home = path.join(root, "home");
 	for (const t of tools) fs.mkdirSync(path.join(home, t), { recursive: true });
+	// the Tell Once plugin, as Claude Code records it, so per-project mode can be used
+	if (plugin && tools.includes(".claude")) {
+		fs.mkdirSync(path.join(home, ".claude", "plugins"), { recursive: true });
+		fs.writeFileSync(
+			path.join(home, ".claude", "plugins", "installed_plugins.json"),
+			JSON.stringify({ plugins: { "tellonce@tellonce": [{}] } }),
+		);
+	}
 	/** @type {NodeJS.ProcessEnv} */
 	const env = {
 		...process.env,
@@ -1145,4 +1153,20 @@ test("private --hours must be a sensible number of hours", () => {
 	}
 	assert.equal(s.run("private", "on", "--hours", "2").status, 0);
 	assert.match(s.run("private", "status").stdout, /on/i);
+});
+
+test("projects off and chosen are refused without the Claude Code plugin, so Claude never loses the context everywhere", () => {
+	const s = sandbox({ plugin: false });
+	s.run("init", "--no-discover");
+	s.run("add", "rules", "Prefer short answers");
+	const proj = path.join(s.root, "proj");
+	fs.mkdirSync(proj);
+	for (const args of [["off", proj], ["chosen"]]) {
+		const r = s.run("projects", ...args);
+		assert.equal(r.status, 1, args.join(" "));
+		assert.match(r.stderr, /needs the Tell Once plugin/);
+		assert.match(r.stderr, /Nothing was changed/);
+	}
+	assert.match(s.read(".claude/CLAUDE.md"), /Prefer short answers/);
+	assert.match(s.run("projects").stdout, /every project$/m);
 });
