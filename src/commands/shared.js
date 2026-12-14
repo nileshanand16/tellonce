@@ -181,7 +181,7 @@ export function doSync(text, config, flags = {}, op = newOpId("sync")) {
 }
 
 /** True when this computer has a working Solo key, so apps and editors may be synced. */
-export function appsAllowed() {
+function appsAllowed() {
 	const now = new Date();
 	const state = currentLicense(now);
 	return allowsApps(state, licenseStatus(state, now));

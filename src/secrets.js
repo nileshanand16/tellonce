@@ -15,12 +15,8 @@ const LABEL_WORDS =
 	"password|passwd|pwd|pw|passcode|passphrase|pass code|pass|pin|otp|secret|secret key|client secret|api[ _-]?key|apikey|access[ _-]?key|access[ _-]?token|auth[ _-]?token|refresh[ _-]?token|token|credentials?|key";
 const PASSWORD_LABEL =
 	/^(password|passwd|pwd|pw|passcode|passphrase|pass code|pass)$/;
-const VALUE =
-	String.raw`(?:"([^"]+)"|'([^']+)'|` +
-	"`([^`]+)`" +
-	String.raw`|([^\s"'` +
-	"`" +
-	String.raw`]+))`;
+// a value in double, single or back quotes, or a bare word
+const VALUE = "(?:\"([^\"]+)\"|'([^']+)'|`([^`]+)`|([^\\s\"'`]+))";
 // Prefix/suffix parts are bounded ({1,30}, at most 5) so a long line like "a-a-a-a-..." stays fast:
 // unbounded repeats here made scanning quadratic and let one pasted minified line hang sync.
 const LABELLED = new RegExp(
