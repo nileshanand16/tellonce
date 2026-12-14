@@ -241,8 +241,14 @@ test("Cursor project sync: created, kept out of git, never overwrites foreign fi
 	);
 	const ex = path.join(proj, ".git/info/exclude");
 	assert.match(fs.readFileSync(ex, "utf8"), /\.cursor\/rules\/tellonce\.mdc/);
-	s.run("sync"); // remembered project, no duplicate exclude line
-	assert.equal(fs.readFileSync(ex, "utf8").split("tellonce.mdc").length, 2);
+	assert.match(
+		fs.readFileSync(ex, "utf8"),
+		/^\.cursor\/rules\/tellonce\.mdc\.tellonce-\*\.tmp$/m,
+		"a temp file left by a crash is kept out of git too",
+	);
+	s.run("sync"); // remembered project, no duplicate exclude lines
+	const exLines = fs.readFileSync(ex, "utf8").split(/\r?\n/).filter(Boolean);
+	assert.equal(new Set(exLines).size, exLines.length, "no duplicate lines");
 	s.run("unsync");
 	assert.ok(!fs.existsSync(rule));
 	assert.doesNotMatch(fs.readFileSync(ex, "utf8"), /tellonce/);
