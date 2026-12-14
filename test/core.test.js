@@ -23,7 +23,8 @@ import {
 const NOW = new Date(2026, 11, 13);
 
 test("parse and serialize round-trip", () => {
-	const t = "# About me\n\n- Designer\n\n# My rules\n\n- No dashes\n";
+	const t =
+		"# About me\n\n- Backend developer\n\n# My rules\n\n- No semicolons\n";
 	assert.equal(serialize(parse(t)), t);
 	assert.equal(serialize(parse(TEMPLATE)), TEMPLATE);
 });
@@ -38,11 +39,11 @@ test("headings inside code fences and comments are not sections", () => {
 
 test("addBullet goes to the right section and keeps order", () => {
 	const doc = parse(TEMPLATE);
-	addBullet(doc, "rules", "No dashes in my writing");
+	addBullet(doc, "rules", "No semicolons in my writing");
 	addBullet(doc, "rules", "British spelling");
 	assert.match(
 		serialize(doc),
-		/# My rules\n\n- No dashes in my writing\n- British spelling\n/,
+		/# My rules\n\n- No semicolons in my writing\n- British spelling\n/,
 	);
 	const d2 = parse("# About me\n- A\n");
 	addBullet(d2, "decisions", "X");
@@ -78,7 +79,7 @@ const SECRET = [
 	"The password for the vault is: abc",
 	"Authorization: Token abcdef1234567890abcdef",
 	'client_secret: "abc"',
-	"Portfolio password: Fake@2099pass",
+	"Staging password: Fake@2099pass",
 	"my pw is hunter22",
 	"password Hunter22!",
 	"pin: 4821",
@@ -118,7 +119,7 @@ const CLEAN = [
 	"PIN code 560001",
 	"token count is high",
 	"Order 1234 5678 9012 3456",
-	"Worked there 2019-2023, 4.7 years",
+	"Worked there 2019-2023, 3.5 years",
 	"20 minutes to under 2 per person, 25-person team",
 	"commit 3f2a9c1e4b5d6a7f8e9d0c1b2a3f4e5d6c7b8a9f",
 	"https://example.com/aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3",
@@ -147,13 +148,13 @@ test("redaction and masking never leak the value", () => {
 });
 
 test("render drops private blocks, private sections, comments and stray markers", () => {
-	const src = `intro text\n# About me\n- Public\n<!-- private -->\n- Secret plan\n<!-- /private -->\n<!-- note -->\n- multi <!-- a\nb --> end\n${START}\n# Job hunt (private)\n- Applying to X\n# Empty\n\n`;
+	const src = `intro text\n# About me\n- Public\n<!-- private -->\n- Secret plan\n<!-- /private -->\n<!-- note -->\n- multi <!-- a\nb --> end\n${START}\n# Health (private)\n- Doctor notes\n# Empty\n\n`;
 	const { text } = render(src);
 	assert.match(text, /Public/);
 	assert.match(text, /- multi\s*\n?\s*end/);
 	assert.doesNotMatch(
 		text,
-		/Secret plan|Applying|note|intro|tellonce:start|# Empty/,
+		/Secret plan|Doctor notes|note|intro|tellonce:start|# Empty/,
 	);
 });
 
@@ -201,7 +202,7 @@ test("dates: formats, yearless, numeric order, invalid", () => {
 		"month-year means end of month",
 	);
 	assert.deepEqual(
-		y("Interview round 2 decisions pending"),
+		y("Demo round 2 decisions pending"),
 		[],
 		'"decisions" is not December',
 	);
@@ -212,16 +213,16 @@ test("check: stale, expiry, conflicts, numbers, duplicates, secrets, length, mar
 	const src = [
 		"Template text with (until 2020-01-01) is ignored",
 		"# About me",
-		"- Okta interview on 27 Nov",
+		"- Client demo on 27 Nov",
 		"- Worked at Acme from 12 Jan 2020",
-		"- I have 4.7 years of design experience",
-		"- 5 years of design experience",
-		"- Portfolio password: hunter22",
+		"- I have 3.5 years of Go experience",
+		"- 4 years of Go experience",
+		"- Staging password: hunter22",
 		"- Hackathon (until 2026-12-01)",
 		"- Conference (until 2027-03-01)",
 		"# My rules",
-		"- No dashes in my writing",
-		"- Use dashes in my writing",
+		"- No semicolons in my writing",
+		"- Use semicolons in my writing",
 		"- No emojis",
 		"- British spelling",
 		"- british spelling.",
@@ -232,7 +233,7 @@ test("check: stale, expiry, conflicts, numbers, duplicates, secrets, length, mar
 	assert.equal(
 		n("stale"),
 		2,
-		"interview + expired; not the job start date, not the future one, not the template",
+		"demo + expired; not the job start date, not the future one, not the template",
 	);
 	assert.equal(n("conflict"), 2);
 	assert.equal(n("duplicate"), 1);
@@ -249,7 +250,7 @@ test("check: stale, expiry, conflicts, numbers, duplicates, secrets, length, mar
 
 test("check: clean file is healthy, secrets in private parts are only warnings", () => {
 	assert.deepEqual(
-		check("# About me\n- Designer\n", { now: NOW }).findings,
+		check("# About me\n- Backend developer\n", { now: NOW }).findings,
 		[],
 	);
 	const f = check("# Vault (private)\n- password: hunter22\n", {
@@ -285,13 +286,13 @@ test("damaged markers are refused, never guessed", () => {
 
 test("import sorts headings, skips duplicates and managed blocks", () => {
 	const doc = parse(TEMPLATE);
-	const incoming = `${START}\n- managed line\n${END}\n# Writing style\n- No dashes\n## Who I am\n- Designer\n# Random notes\n- Something\n`;
+	const incoming = `${START}\n- managed line\n${END}\n# Writing style\n- No semicolons\n## Who I am\n- Backend developer\n# Random notes\n- Something\n`;
 	const r = mergeImport(doc, incoming, "test");
 	const out = serialize(doc);
-	assert.match(out, /# My rules[\s\S]*- No dashes/);
+	assert.match(out, /# My rules[\s\S]*- No semicolons/);
 	assert.match(out, /# Imported[\s\S]*- Something/);
 	assert.doesNotMatch(out, /managed line/);
-	assert.equal(mergeImport(doc, "- No dashes\n", "test").added, 0);
+	assert.equal(mergeImport(doc, "- No semicolons\n", "test").added, 0);
 	assert.ok(r.added >= 3);
 });
 
@@ -320,7 +321,7 @@ test("review #7: env-style names, separators and quoted values are fully redacte
 
 test("review #8: private at any heading level, fail closed on open fences, titles redacted", () => {
 	const src =
-		"# About me\n- pub\n## Job search (private)\n- secret job\n### deeper\n- deeper secret\n## Next\n- pub again\n```\nnever closed\n# Vault (private)\n- vault secret\n# Contact me@example.com\n- x\n";
+		"# About me\n- pub\n## Health (private)\n- secret note\n### deeper\n- deeper secret\n## Next\n- pub again\n```\nnever closed\n# Vault (private)\n- vault secret\n# Contact me@example.com\n- x\n";
 	const { text } = render(src);
 	assert.match(text, /pub again/);
 	assert.doesNotMatch(text, /secret|me@example\.com/);

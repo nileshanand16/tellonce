@@ -1,6 +1,6 @@
 ---
 name: capture
-description: Save a lasting fact, preference, rule, project detail or decision to the user's Tell Once context file, only after they say yes. Use when the user states something durable about themselves or how they work ("no dashes in my writing", "I now have 5 years of experience", "we decided to use Postgres"), or asks to remember / save something to their context.
+description: Save a lasting fact, preference, rule, project detail or decision to the user's Tell Once context file, only after they say yes. Use when the user states something durable about themselves or how they work ("answer with code first", "we moved the API to Node 20", "we decided to use Postgres"), or asks to remember / save something to their context.
 ---
 
 # Save to context (ask first)
@@ -27,7 +27,7 @@ Do not offer for one-off task details, temporary state, or anything secret (pass
    <fact>
    TELLONCE_FACT
    ```
-   It saves and syncs to every tool. If the fact replaces an older one (for example experience 4.7 → 5 years), use `tellonce replace --session <id> -- '<old text>' '<new text>'` (single quotes; write a ' inside as '\'') instead of adding a second line; run it with `--dry-run` first if you are unsure what it will change.
+   It saves and syncs to every tool. If the fact replaces an older one (for example Node 18 → Node 20), use `tellonce replace --session <id> -- '<old text>' '<new text>'` (single quotes; write a ' inside as '\'') instead of adding a second line; run it with `--dry-run` first if you are unsure what it will change.
 6. On **Edit**: use their wording, then save as in step 5.
 7. On **No**: do nothing, and do not ask about this fact again in this session.
 8. Report in one line what was saved. If the command printed a conflict warning, show it and ask which line to keep. If it refused (private mode, looks like a secret), tell the user why and do not retry with --force unless they ask.

@@ -61,10 +61,10 @@ test("init imports existing files, sync writes every tool, no duplication", () =
 	const s = sandbox();
 	fs.writeFileSync(s.p(".claude/CLAUDE.md"), "# Style\n- British spelling\n");
 	assert.equal(s.run("init").status, 0);
-	const r = s.run("add", "rules", "No dashes in my writing");
+	const r = s.run("add", "rules", "No semicolons in my writing");
 	assert.equal(r.status, 0, r.stderr);
 	for (const f of [s.read(".claude/CLAUDE.md"), s.read(".codex/AGENTS.md")]) {
-		assert.match(f, /No dashes in my writing/);
+		assert.match(f, /No semicolons in my writing/);
 		assert.equal(
 			f.split("British spelling").length,
 			2,
@@ -177,15 +177,15 @@ test("add refuses secrets, unknown sections and duplicates", () => {
 test("replace only touches content lines; dry-run changes nothing", () => {
 	const s = sandbox();
 	s.run("init", "--no-discover");
-	s.run("add", "about", "I have 4.7 years of experience", "--no-sync");
+	s.run("add", "about", "I use Node 18 for the API", "--no-sync");
 	const before = s.ctx();
 	assert.match(
-		s.run("replace", "4.7 years", "5 years", "--dry-run").stdout,
+		s.run("replace", "Node 18", "Node 20", "--dry-run").stdout,
 		/Would replace 1/,
 	);
 	assert.equal(s.ctx(), before);
-	assert.equal(s.run("replace", "4.7 years", "5 years").status, 0);
-	assert.match(s.read(".claude/CLAUDE.md"), /5 years of experience/);
+	assert.equal(s.run("replace", "Node 18", "Node 20").status, 0);
+	assert.match(s.read(".claude/CLAUDE.md"), /Node 20 for the API/);
 	const r = s.run("replace", "About me", "Bio");
 	assert.equal(r.status, 1);
 	assert.match(r.stderr, /only appears in headings/);
@@ -313,17 +313,17 @@ test("friendly errors: corrupt config, unknown command, no context", () => {
 test("check --json, status --json, export --short, show --synced", () => {
 	const s = sandbox();
 	s.run("init", "--no-discover");
-	s.run("add", "about", "Designer, 5 years", "--no-sync");
+	s.run("add", "about", "Backend developer", "--no-sync");
 	proKey(s);
-	s.run("add", "projects", "Portfolio", "--no-sync");
+	s.run("add", "projects", "Invoice service", "--no-sync");
 	const j = JSON.parse(s.run("check", "--json").stdout);
 	assert.deepEqual(j.findings, []);
 	const st = JSON.parse(s.run("status", "--json").stdout);
 	assert.equal(st.exists, true);
 	assert.equal(st.needsSync, true);
 	const ex = s.run("export", "--short").stdout;
-	assert.match(ex, /About me:\n- Designer, 5 years/);
-	assert.doesNotMatch(ex, /Portfolio/);
+	assert.match(ex, /About me:\n- Backend developer/);
+	assert.doesNotMatch(ex, /Invoice service/);
 	assert.doesNotMatch(
 		s.run("show", "--synced").stdout,
 		/Tell Once: your one context file/,
@@ -681,7 +681,7 @@ test("unsync deletes files it created even when the home folder is reached throu
 	const run = (...args) =>
 		spawnSync(process.execPath, [BIN, ...args], { env, encoding: "utf8" });
 	assert.equal(run("init", "--no-discover").status, 0);
-	assert.equal(run("add", "rules", "No dashes in my writing").status, 0);
+	assert.equal(run("add", "rules", "No semicolons in my writing").status, 0);
 	assert.ok(fs.existsSync(path.join(realHome, ".codex", "AGENTS.md")));
 	assert.equal(run("unsync").status, 0);
 	assert.ok(
@@ -710,41 +710,45 @@ function projectSandbox() {
 			encoding: "utf8",
 		}).stdout;
 	s.run("init", "--no-discover");
-	assert.equal(s.run("add", "rules", "No dashes in my writing").status, 0);
+	assert.equal(s.run("add", "rules", "No semicolons in my writing").status, 0);
 	return { ...s, a, b, hook, claudeFile: s.p(".claude", "CLAUDE.md") };
 }
 
 test("projects chosen: context leaves the global Claude file and reaches only chosen projects", () => {
 	const s = projectSandbox();
-	assert.match(fs.readFileSync(s.claudeFile, "utf8"), /No dashes/);
+	assert.match(fs.readFileSync(s.claudeFile, "utf8"), /No semicolons/);
 	assert.doesNotMatch(
 		s.hook(s.a),
-		/No dashes/,
+		/No semicolons/,
 		"file mode: hook does not repeat it",
 	);
 	assert.equal(s.run("projects", "chosen").status, 0);
 	assert.ok(
 		!fs.existsSync(s.claudeFile) ||
-			!/No dashes/.test(fs.readFileSync(s.claudeFile, "utf8")),
+			!/No semicolons/.test(fs.readFileSync(s.claudeFile, "utf8")),
 		"removed from ~/.claude/CLAUDE.md",
 	);
-	assert.match(s.read(".codex", "AGENTS.md"), /No dashes/, "Codex untouched");
-	assert.doesNotMatch(s.hook(s.a), /No dashes/, "nothing chosen yet");
+	assert.match(
+		s.read(".codex", "AGENTS.md"),
+		/No semicolons/,
+		"Codex untouched",
+	);
+	assert.doesNotMatch(s.hook(s.a), /No semicolons/, "nothing chosen yet");
 	assert.equal(s.run("projects", "on", s.a).status, 0);
-	assert.match(s.hook(s.a), /No dashes/);
+	assert.match(s.hook(s.a), /No semicolons/);
 	assert.match(
 		s.hook(path.join(s.a, "sub")),
-		/No dashes/,
+		/No semicolons/,
 		"subfolders included",
 	);
 	const other = s.hook(s.b);
-	assert.doesNotMatch(other, /No dashes/);
+	assert.doesNotMatch(other, /No semicolons/);
 	assert.match(other, /off for this project/);
 	assert.match(s.run("projects").stdout, /only chosen projects/);
 	assert.equal(s.run("projects", "all").status, 0);
 	assert.match(
 		fs.readFileSync(s.claudeFile, "utf8"),
-		/No dashes/,
+		/No semicolons/,
 		"back in the global file",
 	);
 });
@@ -754,15 +758,15 @@ test("projects off: everywhere except one project; a subfolder rule beats its pa
 	assert.equal(s.run("projects", "off", s.a).status, 0);
 	assert.ok(
 		!fs.existsSync(s.claudeFile) ||
-			!/No dashes/.test(fs.readFileSync(s.claudeFile, "utf8")),
+			!/No semicolons/.test(fs.readFileSync(s.claudeFile, "utf8")),
 	);
-	assert.match(s.hook(s.b), /No dashes/);
-	assert.doesNotMatch(s.hook(s.a), /No dashes/);
+	assert.match(s.hook(s.b), /No semicolons/);
+	assert.doesNotMatch(s.hook(s.a), /No semicolons/);
 	assert.equal(s.run("projects", "on", path.join(s.a, "sub")).status, 0);
-	assert.match(s.hook(path.join(s.a, "sub")), /No dashes/);
-	assert.doesNotMatch(s.hook(s.a), /No dashes/);
+	assert.match(s.hook(path.join(s.a, "sub")), /No semicolons/);
+	assert.doesNotMatch(s.hook(s.a), /No semicolons/);
 	assert.equal(s.run("projects", "reset").status, 0);
-	assert.match(fs.readFileSync(s.claudeFile, "utf8"), /No dashes/);
+	assert.match(fs.readFileSync(s.claudeFile, "utf8"), /No semicolons/);
 });
 
 test("session off: one session without context; TELLONCE=off; other sessions unaffected", () => {
@@ -771,16 +775,16 @@ test("session off: one session without context; TELLONCE=off; other sessions una
 	s.run("projects", "on", s.a);
 	assert.equal(s.run("session", "off", "--session", "S1").status, 0);
 	const off = s.hook(s.a, "S1");
-	assert.doesNotMatch(off, /No dashes/);
+	assert.doesNotMatch(off, /No semicolons/);
 	assert.match(off, /OFF for this session/);
-	assert.match(s.hook(s.a, "S2"), /No dashes/);
-	assert.doesNotMatch(s.hook(s.a, "S2", { TELLONCE: "off" }), /No dashes/);
+	assert.match(s.hook(s.a, "S2"), /No semicolons/);
+	assert.doesNotMatch(s.hook(s.a, "S2", { TELLONCE: "off" }), /No semicolons/);
 	assert.match(
 		s.run("session", "status", "--session", "S1").stdout,
 		/off for session S1/,
 	);
 	s.run("session", "on", "--session", "S1");
-	assert.match(s.hook(s.a, "S1"), /No dashes/);
+	assert.match(s.hook(s.a, "S1"), /No semicolons/);
 	assert.equal(s.run("session", "off").status, 1, "needs a session id");
 });
 
@@ -815,7 +819,7 @@ test("projects off matches the folder whatever its letter case on case-insensiti
 	const upper = path.join(s.root, "PROJA");
 	if (!fs.existsSync(upper)) return t.skip("case-sensitive file system");
 	assert.equal(s.run("projects", "off", s.a).status, 0);
-	assert.doesNotMatch(s.hook(upper), /No dashes/);
+	assert.doesNotMatch(s.hook(upper), /No semicolons/);
 	assert.match(s.hook(upper), /off for this project/);
 });
 
@@ -830,7 +834,7 @@ test("projects chosen fails and keeps the old mode when the global Claude file c
 	assert.equal(r.status, 1);
 	assert.match(r.stderr, /read-only/);
 	assert.match(s.run("projects").stdout, /every project/, "mode not switched");
-	assert.match(fs.readFileSync(s.claudeFile, "utf8"), /No dashes/);
+	assert.match(fs.readFileSync(s.claudeFile, "utf8"), /No semicolons/);
 });
 
 test("the full context copy is removed once it is no longer needed", () => {
@@ -924,13 +928,13 @@ test("after the trial: sync stops, edits are still saved, unsync still works", (
 	assert.equal(blocked.status, 1);
 	assert.match(blocked.stderr, /30-day trial has ended/);
 
-	const added = s.run("add", "rules", "No dashes in my writing");
+	const added = s.run("add", "rules", "No semicolons in my writing");
 	assert.equal(added.status, 0, added.stderr);
 	assert.match(added.stdout, /Not synced/);
-	assert.match(s.ctx(), /No dashes in my writing/, "the edit is saved");
+	assert.match(s.ctx(), /No semicolons in my writing/, "the edit is saved");
 	assert.doesNotMatch(
 		s.read(".claude/CLAUDE.md"),
-		/No dashes/,
+		/No semicolons/,
 		"but not synced",
 	);
 	assert.match(
@@ -962,10 +966,10 @@ test("after the trial the session hook stops handing over the context and says w
 	assert.equal(s.run("projects", "all").status, 0);
 	assert.equal(s.run("projects", "chosen").status, 0);
 	assert.equal(s.run("projects", "on", s.a).status, 0);
-	assert.match(s.hook(s.a), /No dashes/);
+	assert.match(s.hook(s.a), /No semicolons/);
 	trialStarted(s, 31);
 	const out = s.hook(s.a);
-	assert.doesNotMatch(out, /No dashes/);
+	assert.doesNotMatch(out, /No semicolons/);
 	assert.match(out, /syncing is paused/);
 });
 

@@ -61,7 +61,7 @@ export const SECTIONS = [
 export const TEMPLATE = `Tell Once: your one context file. Plain markdown, you own it.
 Edit it, then run \`tellonce sync\` to update every AI tool. Text above the first "# " heading is never synced.
 
-- A section titled like "# Job search (private)" is never synced.
+- A section titled like "# Personal notes (private)" is never synced.
 - Lines between \`<!-- private -->\` and \`<!-- /private -->\` are never synced.
 - Passwords, keys, phone numbers and emails are redacted on sync. Add \`<!-- allow -->\` to a line to share it anyway.
 - Add "(until 31 Dec 2026)" to a line that should expire. \`tellonce check\` flags it after that date.
