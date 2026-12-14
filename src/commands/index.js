@@ -22,7 +22,7 @@ import { setupCommands } from "./setup.js";
  */
 
 /** @type {Readonly<Record<string, Command>>} */
-export const COMMANDS = Object.freeze({
+const COMMANDS = Object.freeze({
 	...helpCommands,
 	...setupCommands,
 	...editCommands,

@@ -132,11 +132,11 @@ function article(name) {
 
 const YEARS = /(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b/i;
 
+const MAX_COMPARE_LINES = 1500;
+
 /**
  * @returns {{ findings: Array<{type, level: 'error'|'warn'|'info', line?: number, message: string}>, renderedLines: number, tokens: number }}
  */
-const MAX_COMPARE_LINES = 1500;
-
 export function check(
 	source,
 	{ maxLines = 200, maxTokens = 4000, now = today(), dateOrder = "dmy" } = {},
