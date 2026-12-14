@@ -35,11 +35,13 @@ src/importer.js           brings existing CLAUDE.md, AGENTS.md and GEMINI.md fil
 src/privacy.js            private mode
 src/sessions.js           sessions with the context switched off
 src/restore.js            undo from backups
+src/license.js            the 30-day trial and licence keys (the only network call)
 src/util.js               paths, atomic writes, backups, the lock
 scripts/session-start.js  the Claude Code plugin's session start hook
 commands/ skills/ hooks/ .claude-plugin/   the Claude Code plugin
 test/core.test.js         module tests
 test/cli.test.js          end to end runs of the real CLI
+test/license.test.js      trial and licence key logic, with a fake fetch
 ```
 
 Modules directly under `src/` hold the logic and return plain data. Files in `src/commands/`
@@ -62,8 +64,9 @@ turn that data into terminal output. Keep printing out of the core modules.
 ## Adding a command
 
 1. Write the function in the matching file in `src/commands/` (or a new file for a new group).
-2. Add it to that file's exported map: `{ run, mutating: true }` if it writes anything, plus
-   `readsStdin` if it reads from stdin.
+2. Add it to that file's exported map: `{ run, mutating: true }` if it writes anything,
+   `syncs: true` if it may sync (so the licence key is re-checked first), plus `readsStdin`
+   if it reads from stdin.
 3. Add a line to the help text in `src/commands/help.js` and to the command list in `README.md`.
 4. Add an end to end test in `test/cli.test.js`.
 

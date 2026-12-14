@@ -27,6 +27,7 @@ ${c.bold("Choose where Claude Code uses it")}
   tellonce projects                                    Show where your context is on or off
   tellonce projects all | chosen                       Every project (default), or only the ones you switch on
   tellonce projects on | off [dir]                     Switch this folder (or dir) on or off
+  tellonce projects reset                              Back to every project, with no folder rules
   tellonce session on | off | status --session <id>    One Claude Code session (the plugin passes the id)
                                                        Or start a session without it: TELLONCE=off claude
 
