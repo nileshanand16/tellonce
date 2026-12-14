@@ -73,6 +73,11 @@ test("preamble lines are marked and treated as private", () => {
 });
 
 const SECRET = [
+	'login with password "correct horse"',
+	"the passcode I use is Tr0ub4dor",
+	"The password for the vault is: abc",
+	"Authorization: Token abcdef1234567890abcdef",
+	'client_secret: "abc"',
 	"Portfolio password: Fake@2099pass",
 	"my pw is hunter22",
 	"password Hunter22!",
@@ -98,6 +103,11 @@ const PERSONAL = [
 ];
 const CLEAN = [
 	"Use a password manager",
+	"my password manager is 1Password",
+	"the password for wifi is on the fridge",
+	"the password policy is strict",
+	'shortcut key: "Cmd+K"',
+	"Authorization: ask the lead first",
 	"password manager is 1Password",
 	"API key: in 1Password",
 	"Key: always ask first",

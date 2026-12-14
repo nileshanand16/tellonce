@@ -2,8 +2,9 @@
 //
 // This is pattern matching, not a guarantee. It catches labelled secrets
 // ("password: ..."), well-known API key formats, card numbers, connection strings,
-// phones, emails and some ID numbers. It does NOT understand secrets written in
-// free sentences, street addresses, or formats it has no pattern for.
+// phones, emails and some ID numbers, plus a few common sentence shapes ("the password
+// for the vault is: x"). It does NOT understand most secrets written in free sentences,
+// street addresses, or formats it has no pattern for.
 // Values are never printed in full: use mask() for display.
 
 const ALLOW = /<!--\s*allow\s*-->/i;
@@ -27,6 +28,16 @@ const LABELLED = new RegExp(
 		VALUE,
 	"gi",
 );
+// "the password for the vault is: x", "the passcode I use is x": a password label, a few words, then the value.
+// Words that describe the password rather than lead to it ("password manager is 1Password") end the match.
+const WORDY = new RegExp(
+	String.raw`(?<![A-Za-z0-9])(password|passwd|passcode|passphrase)((?:\s+(?!(?:manager|managers|policy|policies|reset|rules|hint|length|requirements?)\b)[A-Za-z']{1,20}){1,5}?)\s*(\bis\b\s*:|\bis\b|:)\s*` +
+		VALUE,
+	"gi",
+);
+// "password "correct horse"": a quoted value straight after a password label, no separator
+const QUOTED_AFTER =
+	/(?<![A-Za-z0-9])(password|passwd|pwd|passcode|passphrase)\s+(?:"([^"]{3,})"|'([^']{3,})'|`([^`]{3,})`)/gi;
 // a label with a separator and nothing after it: the value is on the next line
 const LABEL_AT_END =
 	/(?<![A-Za-z0-9])(?:password|passwd|pwd|passcode|passphrase|pass|secret|api[ _-]?key|token|credentials?)(?:\s*\([^)]{0,80}\))?\s*(?:\bis\b\s*:?|=>|->|:|=)\s*$/i;
@@ -73,6 +84,10 @@ const TOKENS = [
 		re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----/g,
 	},
 	{ name: "bearer token", re: /\bBearer\s+[A-Za-z0-9._~+/-]{20,}=*/g },
+	{
+		name: "authorization token",
+		re: /\bAuthorization:\s*(?:Token|token|ApiKey|apikey)\s+[A-Za-z0-9._~+/-]{8,}=*/g,
+	},
 	// base64 user:password; must contain a digit, + / or = so "Basic understanding" is not a hit
 	{
 		name: "basic auth",
@@ -207,9 +222,14 @@ export function scanLine(raw) {
 			const pinLike = /^(pin|otp)$/.test(label);
 			if (pinLike && !/^\d{4,8}$/.test(value)) continue;
 			// generic labels ("token", "key", "secret") need a value that looks like a key, not a word
+			// a quoted value under a specific label ("client_secret", "api key") is taken as it is;
+			// bare "key", "token" and "credentials" are common words, so they still need a key-like value
+			const quoted = m[5] === undefined;
+			const specific = !/^(key|token|credentials?)$/.test(label);
 			if (
 				!passwordLike &&
 				!pinLike &&
+				!(quoted && specific) &&
 				!(value.length >= 8 && /\d/.test(value) && /[A-Za-z]/.test(value))
 			)
 				continue;
@@ -237,6 +257,33 @@ export function scanLine(raw) {
 	for (const m of line.matchAll(PHONE_CANDIDATE)) {
 		const v = m[0].trim();
 		if (isPhone(v)) push("personal", "phone", v, m.index);
+	}
+	for (const m of line.matchAll(WORDY)) {
+		const value = (m[4] ?? m[5] ?? m[6] ?? m[7] ?? "").replace(
+			/[.,;)\]}>]+$/,
+			"",
+		);
+		const quoted = m[7] === undefined;
+		// after a plain "is" the value must look like a password, so "is on the fridge" is not a hit
+		const plainIs = /^is$/i.test(m[3].trim());
+		if (value.length < 3 || NOT_VALUES.test(value)) continue;
+		if (plainIs && !quoted && !/[\d@#$%^&*!]/.test(value)) continue;
+		push(
+			"secret",
+			m[1].toLowerCase(),
+			value,
+			m.index + m[0].lastIndexOf(value),
+		);
+	}
+	for (const m of line.matchAll(QUOTED_AFTER)) {
+		const value = m[2] ?? m[3] ?? m[4];
+		if (NOT_VALUES.test(value)) continue;
+		push(
+			"secret",
+			m[1].toLowerCase(),
+			value,
+			m.index + m[0].lastIndexOf(value),
+		);
 	}
 	if (/aws|secret/i.test(line)) {
 		for (const m of line.matchAll(AWS_SECRET)) {
