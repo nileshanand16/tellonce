@@ -125,6 +125,11 @@ function jaccard(a, b) {
 	return inter / (a.size + b.size - inter);
 }
 
+/** "A" or "An" before a secret's name, by sound: "An AWS key", "An npm token", "A GitHub token". */
+function article(name) {
+	return /^(?:[aeiou]|npm\b)/i.test(name) ? "An" : "A";
+}
+
 const YEARS = /(\d+(?:\.\d+)?)\s*\+?\s*(?:years?|yrs?)\b/i;
 
 /**
@@ -247,8 +252,8 @@ export function check(
 					level: l.private ? "warn" : "error",
 					line: l.line,
 					message: l.private
-						? `A ${h.name} (${mask(h.value)}) is stored in a private part. It never syncs, but a password manager is a safer home.`
-						: `A ${h.name} (${mask(h.value)}) is in your context. Sync redacts it, but remove it or wrap it in <!-- private --> ... <!-- /private -->.`,
+						? `${article(h.name)} ${h.name} (${mask(h.value)}) is stored in a private part. It never syncs, but a password manager is a safer home.`
+						: `${article(h.name)} ${h.name} (${mask(h.value)}) is in your context. Sync redacts it, but remove it or wrap it in <!-- private --> ... <!-- /private -->.`,
 				});
 			} else if (!l.private) {
 				findings.push({
